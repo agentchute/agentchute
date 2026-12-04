@@ -87,7 +87,7 @@ func ReadReceiveCompletion(cfg *Config, id, session string) (ReceiveSet, error) 
 	if err != nil {
 		return ReceiveSet{}, err
 	}
-	var record receiveCompletion
+	record := receiveCompletion{ReceiveSet: ReceiveSet{Count: -1}}
 	if err := json.Unmarshal(data, &record); err != nil {
 		return ReceiveSet{}, err
 	}

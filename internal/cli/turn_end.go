@@ -29,14 +29,9 @@ import (
 //  0. registration self-repair — identical logic to `self-check`
 //     (selfRepairRegistration), so the row exists and last_seen/.live are
 //     fresh before the gate evaluates.
-//  1. archive `.claimed` UNLESS a DIFFERENT session's latch says otherwise
-//     (C23). Only a latch that both (a) reads back successfully and (b)
-//     names a foreign/dead session withholds the commit — that residue is
-//     left for `check`'s own redelivery banner. No latch at all (guard
-//     disabled, hand-run/unguarded session, or nothing claimed yet) always
-//     archives, matching `ack`'s pre-A7 unconditional-commit contract; a
-//     latch that fails to read (absent OR corrupt) is treated the same way,
-//     never as a reason to withhold the commit.
+//  1. On guarded lanes, check session ownership and compare receive/output
+//     completion against the exact held listing. Preserve uncertain claims.
+//     Hand-run and unguarded sessions retain their unconditional commit.
 //  2. clear the own-session guard latch (no-op if none/foreign).
 //  3. evaluate + emit the finish gate via the EXACT SAME contracts as
 //     `agentchute gate --before finish` (gate.go): default text, --json, and
@@ -164,21 +159,8 @@ func cmdTurnEnd(args []string) error {
 		fmt.Fprintf(os.Stderr, "warning: registration self-repair failed (continuing so this session's own claimed mail still commits): %v\n", repairErr)
 	}
 
-	// STEP 1: archive .claimed UNLESS THIS invocation is itself guard-armed
-	// (session != "") AND a latch exists, reads back successfully, AND
-	// belongs to a DIFFERENT session (the gemini crash / dead-latch case:
-	// preserve that residue for check's own redelivery banner). Guard
-	// disabled for this process (no serve token, or a hand-run session the
-	// hooks never armed) always archives UNCONDITIONALLY, regardless of any
-	// latch a PAST guarded session may have left behind — codex review, PR
-	// #89 round 3: comparing a stale latch's session against session=="" made
-	// EVERY unguarded/no-token turn-end call after a crashed guarded run
-	// treat that stale latch as "foreign", withholding the commit forever
-	// (step 2 also never clears it when session==""), reintroducing exactly
-	// the same-vs-hand-run divergence A7 promised never to have. A latch
-	// that fails to read at all (absent OR corrupt) is likewise never a
-	// reason to withhold the commit within the armed branch (findings #1 and
-	// #4 from round 2).
+	// A foreign latch leaves claims for replay. A missing or unreadable latch
+	// is independent of the guarded acknowledgment's receive/output check.
 	session := resolveGuardSession()
 	archive := true
 	if session != "" {
@@ -227,13 +209,13 @@ func cmdTurnEnd(args []string) error {
 		return err
 	}
 
-	// A retry may stop only for the same blocking snapshot in the same turn.
 	if withheld != nil && status.ClaimedResidue > 0 {
 		note := fmt.Sprintf("%d held, %v; run `agentchute check --as %s`", status.ClaimedResidue, withheld, agentID)
 		status.Warnings = append(status.Warnings, note)
 		fmt.Fprintln(os.Stderr, note)
 	}
 
+	// A retry may stop only for the same blocking snapshot in the same turn.
 	// Counts alone miss a new message replacing one that was just consumed.
 	stillBlocked := ""
 	if status.Blocked && (jsonOut || codexHook == "Stop" || geminiHook == "AfterAgent") {
@@ -338,7 +320,7 @@ func turnEndHelp() string {
 Usage: agentchute turn-end --as <id> --vendor <vendor> [flags]
 
 Ordered end-of-turn handler (v2.5 plan A7/C24): registration self-repair, then
-archives THIS session's own claimed mail (only if its guard latch is set),
+archives the guarded session's held mail when receive/output completion matches,
 clears that latch, then evaluates + emits the finish gate — replacing the
 separate self-check + ack --quiet + gate --before finish hook entries (whose
 relative order codex's concurrent hook execution made unenforceable).

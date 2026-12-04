@@ -34,7 +34,7 @@ func CheckReceiveOwner(cfg *loop.Config, id, token string) error {
 // message `check` CLAIMED (moved into inbox/<id>/.claimed) but did not commit,
 // emitting each as it commits, then evaluates the finish gate.
 //
-// UNCONDITIONAL COMMIT: archiving is the caller's OWN state (mail it already
+// Independent of the finish gate: archiving is the caller's OWN state (mail it already
 // claimed and acted on), not pool hygiene, so it never waits on the gate. The
 // gate is evaluated AFTER committing, purely to REPORT whether other
 // obligations remain — post-commit, so the reasons never stale-cite the batch
