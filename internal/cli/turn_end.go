@@ -210,7 +210,7 @@ func cmdTurnEnd(args []string) error {
 	}
 
 	if withheld != nil && status.ClaimedResidue > 0 {
-		note := fmt.Sprintf("%d held, %v; run `agentchute check --as %s`", status.ClaimedResidue, withheld, agentID)
+		note := fmt.Sprintf("%d held, %v. Run `agentchute check --as %s`. If this repeats, run `agentchute doctor --as %s`.", status.ClaimedResidue, withheld, agentID, agentID)
 		status.Warnings = append(status.Warnings, note)
 		fmt.Fprintln(os.Stderr, note)
 	}

@@ -203,7 +203,7 @@ func cmdBoot(args []string) error {
 	}
 	var notes []string
 	if held != nil && *held > 0 {
-		notes = append(notes, heldMailNote(*held))
+		notes = append(notes, heldMailNote(*held, agentID))
 	}
 	if inheritedMail {
 		notes = append(notes, fmt.Sprintf("inbox contains mail from before this serve started — a previous %q may have existed", agentID))

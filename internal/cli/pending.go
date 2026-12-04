@@ -269,7 +269,7 @@ var errFailIfAny = fmt.Errorf("agentchute-pending: unread messages exist")
 // asker-owned obligations WE are awaiting a reply on (non-blocking).
 func emitPendingText(entries []pendingEntry, owed []loop.OwedEntry, malformed int, held *int, needsBoot bool, agentID string) {
 	if held != nil && *held > 0 {
-		fmt.Println(heldMailNote(*held))
+		fmt.Println(heldMailNote(*held, agentID))
 	}
 	if needsBoot {
 		fmt.Println(needsBootMessage(agentID))
@@ -354,7 +354,7 @@ func emitPendingJSON(entries []pendingEntry, owed []loop.OwedEntry, malformed in
 func buildPendingContext(entries []pendingEntry, owed []loop.OwedEntry, malformed int, held *int, needsBoot bool, agentID string) string {
 	var ctx strings.Builder
 	if held != nil && *held > 0 {
-		fmt.Fprintln(&ctx, heldMailNote(*held))
+		fmt.Fprintln(&ctx, heldMailNote(*held, agentID))
 	}
 	if needsBoot {
 		ctx.WriteString(needsBootMessage(agentID))
@@ -515,6 +515,6 @@ func emitAgyInjectSteps(message string) error {
 	return enc.Encode(out)
 }
 
-func heldMailNote(count int) string {
-	return fmt.Sprintf("%d held message(s) awaiting acknowledgment", count)
+func heldMailNote(count int, agentID string) string {
+	return fmt.Sprintf("%d held message(s). Run `agentchute check --as %s` to read them again.", count, agentID)
 }
