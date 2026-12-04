@@ -59,6 +59,7 @@ func cmdCheck(args []string) error {
 
 // A failed output write must stop the local claim loop and the remote reader.
 func checkTo(args []string, out io.Writer) error {
+	out = checkOutput{out}
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 
@@ -137,11 +138,24 @@ func checkTo(args []string, out io.Writer) error {
 		latchArmed = true
 	}
 
+	token := strings.TrimSpace(os.Getenv("AGENTCHUTE_SERVE_TOKEN"))
+	recordOutput := token != "" && !noArchive
+	var written []string
+	if recordOutput {
+		if err := op.UpdateReceiveCompletion(cfg, agentID, token, nil); err != nil {
+			return fmt.Errorf("invalidate receive/output completion: %w", err)
+		}
+	}
 	emit := func(ev op.Event) error {
 		switch {
 		case ev.Message != nil:
 			setLatch()
-			return renderClaimedMessage(out, agentID, *ev.Message, now)
+			if err := renderClaimedMessage(out, agentID, *ev.Message, now); err != nil {
+				return err
+			}
+			if recordOutput {
+				written = append(written, ev.Message.Filename)
+			}
 		case ev.Note != nil:
 			return renderOpNote(out, *ev.Note)
 		case ev.Owed != nil:
@@ -201,7 +215,21 @@ func checkTo(args []string, out io.Writer) error {
 		}
 		return err
 	}
+	if recordOutput {
+		set := loop.ReceiveSetOf(written)
+		return op.UpdateReceiveCompletion(cfg, agentID, token, &set)
+	}
 	return nil
+}
+
+type checkOutput struct{ io.Writer }
+
+func (w checkOutput) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	if n != len(p) && err == nil {
+		err = io.ErrShortWrite
+	}
+	return n, err
 }
 
 func renderOpNote(out io.Writer, note op.NoteEvent) error {

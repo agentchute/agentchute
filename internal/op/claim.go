@@ -452,3 +452,15 @@ func owedEventOf(e loop.OwedEntry) OwedEvent {
 		Ref:        e.Key().RefString(),
 	}
 }
+
+// UpdateReceiveCompletion protects each local record update with the existing
+// owner fence. On remote lanes this record lives in the client shadow. The hub
+// independently fences its mailbox mutations on the session's serve token.
+func UpdateReceiveCompletion(cfg *loop.Config, id, token string, set *loop.ReceiveSet) error {
+	return fencedMutation(cfg, id, token, false, nil, func() error {
+		if set == nil {
+			return loop.InvalidateReceiveCompletion(cfg, id)
+		}
+		return loop.SaveReceiveCompletion(cfg, id, token, *set)
+	})
+}

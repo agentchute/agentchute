@@ -189,7 +189,7 @@ func AssertWireVectors(t *testing.T, vectors []Vector, build FactoryBuilder) {
 			case "W4":
 				assertHandshakeError(t, factory, "grok", 1, hubwire.CodeIdentity)
 			case "W5":
-				assertHandshakeError(t, factory, "codex", 2, hubwire.CodeVersion)
+				assertHandshakeError(t, factory, "codex", hubwire.Version+1, hubwire.CodeVersion)
 			case "W6":
 				assertW6(t, factory)
 			default:

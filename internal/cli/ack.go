@@ -2,12 +2,14 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 
+	"github.com/agentchute/agentchute/internal/hubclient"
 	"github.com/agentchute/agentchute/internal/loop"
 	"github.com/agentchute/agentchute/internal/op"
 )
@@ -169,20 +171,41 @@ func ackClaimed(cfg *loop.Config, agentID string) ([]ackItem, op.AckSummary, err
 	// Fenced like check: a process whose env belongs to another runner may not
 	// commit a live lane's claimed mail (op.consumeFence).
 	req := op.AckReq{ServeToken: os.Getenv("AGENTCHUTE_SERVE_TOKEN")}
+	if owner := resolveGuardSession(); owner != "" {
+		if cfg.Remote == nil {
+			if err := op.CheckReceiveOwner(cfg, agentID, owner); err != nil {
+				return nil, sum, err
+			}
+		}
+		set, readErr := loop.ReadReceiveCompletion(cfg, agentID, owner)
+		if readErr != nil {
+			return nil, sum, fmt.Errorf("%w: no usable receive/output completion for this session", errReceiveIncomplete)
+		}
+		req.ReceiveDigest = &set.Digest
+	}
 	if cfg.Remote != nil {
 		session, openErr := openRemoteOneShot(cfg, agentID)
 		if openErr != nil {
 			return nil, sum, openErr
 		}
+		defer session.Close()
 		sum, err = session.Ack(req, emit)
+		if req.ReceiveDigest != nil && hubclient.ErrorCode(err) == "E_VERSION" {
+			return nil, sum, fmt.Errorf("%w: %v", errReceiveIncomplete, err)
+		}
 	} else {
 		sum, err = op.Ack(cfg, op.Context{ActorID: agentID}, req, emit)
 	}
 	if err != nil {
 		return nil, sum, err
 	}
+	if sum.ReceiveMismatch {
+		return nil, sum, fmt.Errorf("%w: held identities differ from receive/output completion", errReceiveIncomplete)
+	}
 	return acked, sum, nil
 }
+
+var errReceiveIncomplete = errors.New("claims preserved for replay")
 
 // emitAckText prints the human-readable ack outcome: the committed items (or
 // "(nothing to ack)"), followed by any remaining finish-gate blockers.

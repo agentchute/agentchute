@@ -1,0 +1,330 @@
+//go:build unix
+
+package cli
+
+import (
+	"bytes"
+
+	"encoding/json"
+	"errors"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/agentchute/agentchute/internal/hubclient"
+	"github.com/agentchute/agentchute/internal/loop"
+	"github.com/agentchute/agentchute/internal/op"
+)
+
+type completionWriteFunc func([]byte) (int, error)
+
+func TestOverlappingReceiveRecordsOnlyItsOwnOutput(t *testing.T) {
+	root, cfg := setupConsumeFixture(t)
+	completionSend(t, cfg, "message A")
+	completionLease(t, cfg)
+	args := []string{"--as", "bob", "--control-repo", root}
+	var startedSecond bool
+	err := checkTo(args, completionWriteFunc(func(p []byte) (int, error) {
+		if !startedSecond && bytes.Contains(p, []byte("message A")) {
+			startedSecond = true
+			completionSend(t, cfg, "message B")
+			err := checkTo(args, completionWriteFunc(func(part []byte) (int, error) {
+				if bytes.Contains(part, []byte("message B")) {
+					return len(part) - 1, nil
+				}
+				return len(part), nil
+			}))
+			if !errors.Is(err, io.ErrShortWrite) {
+				t.Fatalf("second receive: %v", err)
+			}
+		}
+		return len(p), nil
+	}))
+	if err != nil || !startedSecond {
+		t.Fatalf("first receive: %v, second started=%v", err, startedSecond)
+	}
+	if out := completionStop(t, root, false); len(out.Archived) != 0 || out.ClaimedResidue != 2 {
+		t.Fatalf("incomplete overlapping batch: %+v", out)
+	}
+	if err := checkTo(args, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if out := completionStop(t, root, false); len(out.Archived) != 2 {
+		t.Fatalf("ordinary recovery: %+v", out)
+	}
+}
+
+func TestGoodCheckThenFailedReplayInvalidatesCompletion(t *testing.T) {
+	root, cfg := setupConsumeFixture(t)
+	completionSend(t, cfg, "original body")
+	completionLease(t, cfg)
+	args := []string{"--as", "bob", "--control-repo", root}
+	if err := checkTo(args, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkTo(args, completionWriteFunc(func([]byte) (int, error) { return 0, io.ErrClosedPipe })); !errors.Is(err, io.ErrClosedPipe) {
+		t.Fatal(err)
+	}
+	if err := checkTo(append(args, "--no-archive"), io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if out := completionStop(t, root, false); len(out.Archived) != 0 || out.ClaimedResidue != 1 {
+		t.Fatalf("failed replay, then peek: %+v", out)
+	}
+	if err := cmdAck(args); !errors.Is(err, errReceiveIncomplete) {
+		t.Fatalf("guarded ack after latch cleared: %v", err)
+	}
+	if err := checkTo(args, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if out := completionStop(t, root, false); len(out.Archived) != 1 {
+		t.Fatal(out)
+	}
+}
+
+func (f completionWriteFunc) Write(p []byte) (int, error) { return f(p) }
+
+func completionSend(t *testing.T, cfg *loop.Config, body string) (op.SendResp, []byte) {
+	t.Helper()
+	content := loop.ComposeMessage("alice", "", body)
+	sent, err := op.Send(cfg, op.Context{ActorID: "alice"}, op.SendReq{To: "bob", Content: content})
+	if err != nil || !sent.Committed {
+		t.Fatalf("send: %+v %v", sent, err)
+	}
+	return sent, content
+}
+
+func completionLease(t *testing.T, cfg *loop.Config) *loop.ServeLease {
+	t.Helper()
+	lease, err := loop.AcquireServeLease(cfg, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGENTCHUTE_GUARD", "1")
+	t.Setenv("AGENTCHUTE_SERVE_TOKEN", lease.Token)
+	return lease
+}
+
+// Return the sole on-disk location of this specific canonical identity and
+// compare its complete bytes. Counts alone could hide a different message.
+func completionLocation(t *testing.T, cfg *loop.Config, sent op.SendResp, body []byte) string {
+	t.Helper()
+	id, ok := loop.ParseTsFilename(sent.Filename)
+	id.To = "bob"
+	if !ok || id.RefString() != sent.Ref {
+		t.Fatal("invalid send identity")
+	}
+	places := map[string]string{"raw": filepath.Join(cfg.AgentInboxDir("bob"), sent.Filename),
+		"claimed": filepath.Join(cfg.AgentClaimedDir("bob"), sent.Filename)}
+	paths, err := filepath.Glob(filepath.Join(cfg.ArchiveDir(), "*_to-bob_"+sent.Filename))
+	if err != nil || len(paths) > 1 {
+		t.Fatalf("archives: %v %v", paths, err)
+	}
+	if len(paths) == 1 {
+		places["archive"] = paths[0]
+	}
+	found := ""
+	for label, path := range places {
+		data, err := os.ReadFile(path)
+		if os.IsNotExist(err) {
+			continue
+		}
+		if err != nil || !bytes.Equal(data, body) || found != "" {
+			t.Fatalf("identity %s at %s: %v (also at %q or bytes changed)", sent.Ref, label, err, found)
+		}
+		found = label
+	}
+	if found == "" {
+		t.Fatalf("lost identity %s", sent.Ref)
+	}
+	return found
+}
+
+func completionStop(t *testing.T, root string, blocked bool) turnEndJSON {
+	t.Helper()
+	out, err := captureStdout(t, func() error {
+		return cmdTurnEnd([]string{"--as", "bob", "--vendor", "test", "--control-repo", root, "--json"})
+	})
+	if err != nil && !errors.Is(err, errBlocked) {
+		t.Fatalf("stop: %v %s", err, out)
+	}
+	var status turnEndJSON
+	if err := json.Unmarshal([]byte(out), &status); err != nil || status.Blocked != blocked {
+		t.Fatalf("stop: %v %s", err, out)
+	}
+	return status
+}
+
+func TestReceiveOutputFailure(t *testing.T) {
+	for _, row := range []string{"first-body-write", "foreign-replay", "remote-read-ahead"} {
+		t.Run(row, func(t *testing.T) {
+			root, cfg := setupConsumeFixture(t)
+			latchCfg := cfg
+			a, aBody := completionSend(t, cfg, "BODY-BEGIN\nBODY-END")
+			b, bBody := completionSend(t, cfg, "later message")
+			lease := completionLease(t, cfg)
+			if row == "remote-read-ahead" {
+				writeFixturePoolID(t, root)
+				remote, err := loop.ParseRemoteURL("ssh://fixture.invalid/receive-review")
+				if err != nil {
+					t.Fatal(err)
+				}
+				hubRoot := root
+				if err := hubclient.WriteHubConfig(remote.HubID, &hubclient.HubConfig{URL: remote.URL, JoinedAs: []string{"bob"}, Pool: hubRoot, Pool12: fixturePoolID}); err != nil {
+					t.Fatal(err)
+				}
+				saved := openRemoteOneShot
+				t.Cleanup(func() { openRemoteOneShot = saved })
+				openRemoteOneShot = func(_ *loop.Config, actor string) (*hubclient.OneShot, error) {
+					s := startHubSession(t, hubRoot, actor, hubSessionTiming{}, nil, nil)
+					return hubclient.OpenOneShotTransport(s.conn, remote, actor, "test-client")
+				}
+				root = remote.URL
+				latchCfg = &loop.Config{LoopDir: remote.ShadowLoopDir}
+			}
+			args := []string{"--as", "bob", "--control-repo", root}
+			if row == "foreign-replay" {
+				if err := checkTo(append(args, "--limit", "1"), io.Discard); err != nil {
+					t.Fatal(err)
+				}
+				prior, err := loop.ReadGuardLatch(cfg, "bob")
+				if err != nil || prior.Session != lease.Token {
+					t.Fatalf("old latch: %+v, %v", prior, err)
+				}
+				if err := loop.ReleaseLease(lease); err != nil {
+					t.Fatal(err)
+				}
+				lease = completionLease(t, cfg)
+				if lease.Token == prior.Session {
+					t.Fatal("lease did not rotate")
+				}
+				if r := completionStop(t, root, true); len(r.Archived) != 0 {
+					t.Fatal("foreign stop archived A")
+				}
+			}
+			var seen bytes.Buffer
+			failed := false
+			err := checkTo(args, completionWriteFunc(func(p []byte) (int, error) {
+				if failed {
+					t.Fatal("renderer attempted another write after failure")
+				}
+				n := bytes.Index(p, []byte("BODY-BEGIN"))
+				if n < 0 {
+					return seen.Write(p)
+				}
+				if row == "remote-read-ahead" {
+					// Hold the client renderer at A until the independent hub
+					// producer has claimed B. This selects a legal interleaving.
+					deadline := time.Now().Add(2 * time.Second)
+					for {
+						_, err := os.Stat(filepath.Join(cfg.AgentClaimedDir("bob"), b.Filename))
+						if err == nil {
+							break
+						}
+						if !os.IsNotExist(err) || time.Now().After(deadline) {
+							t.Fatalf("waiting for hub claim of B: %v", err)
+						}
+						time.Sleep(time.Millisecond)
+					}
+				}
+				l, err := loop.ReadGuardLatch(latchCfg, "bob")
+				if err != nil || l.Session != lease.Token {
+					t.Fatalf("latch at failure: %+v, %v", l, err)
+				}
+				failed = true
+				if row != "first-body-write" {
+					n += len("BODY-")
+				} else {
+					n = 0
+				}
+				seen.Write(p[:n])
+				return n, io.ErrClosedPipe
+			}))
+			if !failed || !errors.Is(err, io.ErrClosedPipe) || strings.Contains(seen.String(), "BODY-END") {
+				t.Fatalf("failed=%v err=%v output=%q", failed, err, seen.String())
+			}
+			replayed := strings.Contains(seen.String(), "[REDELIVERED")
+			if replayed != (row == "foreign-replay") {
+				t.Fatalf("unexpected replay=%t", replayed)
+			}
+			beforeA := completionLocation(t, cfg, a, aBody)
+			beforeB := completionLocation(t, cfg, b, bBody)
+			remote := row == "remote-read-ahead"
+			if beforeA != "claimed" || (remote && beforeB != "claimed") || (!remote && beforeB != "raw") {
+				t.Fatalf("at failure A=%s B=%s", beforeA, beforeB)
+			}
+			if err := cmdAck(args); err == nil || !strings.Contains(err.Error(), "claimed mail is guarded this session") {
+				t.Fatalf("guarded ack before Stop: %v", err)
+			}
+			r := completionStop(t, root, !remote)
+			afterA, afterB := completionLocation(t, cfg, a, aBody), completionLocation(t, cfg, b, bBody)
+			if afterA != beforeA || afterB != beforeB || len(r.Archived) != 0 {
+				t.Fatalf("after Stop A=%s B=%s", afterA, afterB)
+			}
+			var recovery bytes.Buffer
+			if err := checkTo(args, &recovery); err != nil || !strings.Contains(recovery.String(), a.Filename) || !strings.Contains(recovery.String(), "BODY-END") || !strings.Contains(recovery.String(), b.Filename) {
+				t.Fatalf("recheck %v: %s", err, recovery.String())
+			}
+			if recovered := completionStop(t, root, false); len(recovered.Archived) != 2 || completionLocation(t, cfg, a, aBody) != "archive" || completionLocation(t, cfg, b, bBody) != "archive" {
+				t.Fatalf("recovery archived %v", recovered.Archived)
+			}
+		})
+	}
+}
+
+func TestReceiveDeathBeforeEmit(t *testing.T) {
+	// Build the CLI with one process-exit fault in an ephemeral
+	// source overlay. There is no failpoint in the production binary/patch.
+	src := filepath.Join(repoRootForTests(), "internal", "op", "claim.go")
+	original := string(mustRead(t, src))
+	key := "\t\tsum.Claimed++\n\t\tif err := emitMessage(emit, agentID, msg, content, false);"
+	if strings.Count(original, key) != 1 {
+		t.Fatal("locate the successful claim immediately before its emission")
+	}
+	tmp := t.TempDir()
+	hooked := filepath.Join(tmp, "claim.go")
+	mustWrite(t, hooked, []byte(strings.Replace(original, key, "\t\tos.Exit(87) // test-only process death after fenced claim\n"+key, 1)))
+	mapping, err := json.Marshal(map[string]any{"Replace": map[string]string{src: hooked}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	overlay := filepath.Join(tmp, "overlay.json")
+	mustWrite(t, overlay, mapping)
+	bin := filepath.Join(tmp, "agentchute")
+	build := exec.Command("go", "build", "-overlay", overlay, "-o", bin, ".")
+	build.Dir = repoRootForTests()
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build: %v %s", err, out)
+	}
+
+	root, cfg := setupConsumeFixture(t)
+	a, body := completionSend(t, cfg, "BODY-BEGIN\nBODY-END")
+	completionLease(t, cfg)
+	child := exec.Command(bin, "check", "--as", "bob")
+	child.Dir = root
+	out, err := child.CombinedOutput()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 87 || len(out) != 0 {
+		t.Fatalf("death: %v, %q", err, out)
+	}
+	if _, err := loop.ReadGuardLatch(cfg, "bob"); !os.IsNotExist(err) {
+		t.Fatalf("latch at death: %v", err)
+	}
+	before := completionLocation(t, cfg, a, body)
+	r := completionStop(t, root, false)
+	after := completionLocation(t, cfg, a, body)
+	if before != "claimed" || after != "claimed" || len(r.Archived) != 0 {
+		t.Fatalf("before=%s after=%s stop=%+v", before, after, r)
+	}
+	var retry bytes.Buffer
+	if err := checkTo([]string{"--as", "bob", "--control-repo", root}, &retry); err != nil || !strings.Contains(retry.String(), "BODY-END") {
+		t.Fatalf("recheck: %v, %q", err, retry.String())
+	}
+	if r := completionStop(t, root, false); len(r.Archived) != 1 || completionLocation(t, cfg, a, body) != "archive" {
+		t.Fatalf("after recovery: %+v", r)
+	}
+}

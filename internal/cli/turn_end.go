@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -187,14 +188,19 @@ func cmdTurnEnd(args []string) error {
 	}
 
 	var acked []ackItem
+	var withheld error
 	if archive {
 		acked, _, err = ackClaimed(cfg, agentID)
-		if err != nil {
+		if errors.Is(err, errReceiveIncomplete) {
+			withheld = err
+		} else if err != nil {
 			if cfg.Remote != nil && hubclient.ErrorCode(err) == "E_CONNECT" {
 				return hubTurnEndConnectError()
 			}
 			return err
 		}
+	} else {
+		withheld = fmt.Errorf("another session owns the guard latch")
 	}
 
 	// STEP 2: clear own-session latch. No-op if none/foreign/corrupt
@@ -222,6 +228,12 @@ func cmdTurnEnd(args []string) error {
 	}
 
 	// A retry may stop only for the same blocking snapshot in the same turn.
+	if withheld != nil && status.ClaimedResidue > 0 {
+		note := fmt.Sprintf("%d held, %v; run `agentchute check --as %s`", status.ClaimedResidue, withheld, agentID)
+		status.Warnings = append(status.Warnings, note)
+		fmt.Fprintln(os.Stderr, note)
+	}
+
 	// Counts alone miss a new message replacing one that was just consumed.
 	stillBlocked := ""
 	if status.Blocked && (jsonOut || codexHook == "Stop" || geminiHook == "AfterAgent") {

@@ -7,11 +7,11 @@ import (
 	"github.com/agentchute/agentchute/internal/loop"
 )
 
-// AckReq carries only the consume fence: ack commits everything `check`
-// claimed, unconditionally, once the caller passes consumeFence.
+// A guarded acknowledgment carries receive/output completion for its session.
 type AckReq struct {
-	ServeToken string `json:"serve_token,omitempty"`
-	Unfenced   bool   `json:"-"`
+	ReceiveDigest *string `json:"receive_digest,omitempty"`
+	ServeToken    string  `json:"serve_token,omitempty"`
+	Unfenced      bool    `json:"-"`
 
 	beforeMutation func() // test-only, invocation-scoped
 }
@@ -19,9 +19,15 @@ type AckReq struct {
 // AckSummary is the post-commit report. BlockReasons is the one inline list
 // kept on a summary — a fixed-small set of gate reason strings (§4.4.3).
 type AckSummary struct {
-	Acked        int      `json:"acked"`
-	GateClear    bool     `json:"gate_clear"`
-	BlockReasons []string `json:"block_reasons,omitempty"`
+	ReceiveMismatch bool     `json:"receive_mismatch,omitempty"`
+	Acked           int      `json:"acked"`
+	GateClear       bool     `json:"gate_clear"`
+	BlockReasons    []string `json:"block_reasons,omitempty"`
+}
+
+// A stale local caller must still get the lease refusal when it lacks a record.
+func CheckReceiveOwner(cfg *loop.Config, id, token string) error {
+	return consumeFence(cfg, id, token, false, time.Now().UTC())
 }
 
 // Ack is phase 2 of the two-phase consume: the COMMIT. It archives every
@@ -44,10 +50,19 @@ func Ack(cfg *loop.Config, ctx Context, req AckReq, emit func(Event) error) (Ack
 	if err := consumeFence(cfg, ctx.ActorID, req.ServeToken, req.Unfenced, now); err != nil {
 		return sum, err
 	}
+	if req.ReceiveDigest != nil && (!loop.ValidReceiveDigest(*req.ReceiveDigest) || req.ServeToken == "" || req.Unfenced) {
+		return sum, fmt.Errorf("invalid receive/output completion condition or session")
+	}
 
 	residue, err := loop.ListClaimedMessages(cfg.AgentClaimedDir(ctx.ActorID))
 	if err != nil {
 		return sum, fmt.Errorf("list claimed residue: %w", err)
+	}
+	// Compare and archive the very same listing. A claim added during the
+	// loop must remain held until a later completed receive includes it.
+	if req.ReceiveDigest != nil && loop.HeldSet(residue).Digest != *req.ReceiveDigest {
+		sum.ReceiveMismatch = true
+		residue = nil
 	}
 	for _, msg := range residue {
 		// The authoritative fence: re-checked under the agent lock for each
