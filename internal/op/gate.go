@@ -186,7 +186,7 @@ func evaluateGate(cfg *loop.Config, agentID string, req GateReq, now time.Time) 
 		status.Warnings = append(status.Warnings, fmt.Sprintf("owed-reply ledger is corrupt or unreadable; inspect `state/%s/owed.json`", status.Agent))
 	}
 	if status.ClaimedResidue > 0 {
-		status.Warnings = append(status.Warnings, fmt.Sprintf("%d claimed-but-unacked message(s) in .claimed; run `agentchute ack --as %s` to commit", status.ClaimedResidue, status.Agent))
+		status.Warnings = append(status.Warnings, fmt.Sprintf("%d claimed-but-unacked message(s) in .claimed; run `agentchute check --as %s` to replay held mail", status.ClaimedResidue, status.Agent))
 	}
 	status.Blocked = len(status.Reasons) > 0
 	unread := make([]string, 0, len(msgs))
