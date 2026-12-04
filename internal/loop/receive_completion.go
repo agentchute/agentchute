@@ -96,3 +96,13 @@ func ReadReceiveCompletion(cfg *Config, id, session string) (ReceiveSet, error) 
 	}
 	return record.ReceiveSet, nil
 }
+
+// HeldCount returns nil when the held directory could not be inspected.
+func HeldCount(cfg *Config, id string) *int {
+	messages, err := ListClaimedMessages(cfg.AgentClaimedDir(id))
+	if err != nil {
+		return nil
+	}
+	count := len(messages)
+	return &count
+}

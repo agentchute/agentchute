@@ -3,7 +3,9 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 
 	"encoding/json"
 	"errors"
@@ -15,12 +17,86 @@ import (
 	"testing"
 	"time"
 
+	"github.com/creack/pty"
+
 	"github.com/agentchute/agentchute/internal/hubclient"
 	"github.com/agentchute/agentchute/internal/loop"
 	"github.com/agentchute/agentchute/internal/op"
 )
 
 type completionWriteFunc func([]byte) (int, error)
+
+// The child writes its real stdout through a PTY or a pipe, as a wrapper does.
+func TestInterruptedOutputChild(t *testing.T) {
+	if os.Getenv("ACTEST_RECEIVE_OUTPUT_CHILD") != "1" {
+		return
+	}
+	t.Setenv("AGENTCHUTE_SERVE_TOKEN", os.Getenv("ACTEST_RECEIVE_TOKEN"))
+	t.Setenv("AGENTCHUTE_GUARD", "1")
+	if err := cmdCheck([]string{"--as", "bob", "--budget-bytes", "0", "--control-repo", os.Getenv("ACTEST_RECEIVE_ROOT")}); err != nil {
+		os.Exit(1)
+	}
+	os.Exit(0)
+}
+
+func TestInterruptedSecondMessage(t *testing.T) {
+	for _, mode := range []string{"PTY hangup", "pipe closed", "child killed"} {
+		t.Run(mode, func(t *testing.T) {
+			root, cfg := setupConsumeFixture(t)
+			a, bodyA := completionSend(t, cfg, "first body")
+			b, bodyB := completionSend(t, cfg, "second-start\n"+strings.Repeat(strings.Repeat("x", 200)+"\n", 1000)+"second-end")
+			lease := completionLease(t, cfg)
+			ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+			defer cancel()
+			child := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestInterruptedOutputChild$")
+			child.Dir = root
+			child.Env = append(os.Environ(), "ACTEST_RECEIVE_OUTPUT_CHILD=1", "ACTEST_RECEIVE_TOKEN="+lease.Token, "ACTEST_RECEIVE_ROOT="+root)
+			var out io.ReadCloser
+			var err error
+			if mode == "PTY hangup" {
+				out, err = pty.Start(child)
+			} else {
+				out, err = child.StdoutPipe()
+				if err == nil {
+					err = child.Start()
+				}
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			reader := bufio.NewReader(out)
+			for {
+				line, err := reader.ReadString('\n')
+				if err != nil {
+					t.Fatalf("before second message: %v", err)
+				}
+				if strings.Contains(line, "second-start") {
+					break
+				}
+			}
+			if mode == "child killed" {
+				if err := child.Process.Kill(); err != nil {
+					t.Fatal(err)
+				}
+			}
+			out.Close()
+			if err := child.Wait(); err == nil || ctx.Err() != nil {
+				t.Fatalf("child: %v, context: %v", err, ctx.Err())
+			}
+			if stop := completionStop(t, root, false); len(stop.Archived) != 0 || stop.ClaimedResidue != 2 {
+				t.Fatal(stop)
+			}
+			args := []string{"--as", "bob", "--control-repo", root}
+			var recovered bytes.Buffer
+			if err := checkTo(args, &recovered); err != nil || !strings.Contains(recovered.String(), "second-end") {
+				t.Fatalf("recovery: %v", err)
+			}
+			if stop := completionStop(t, root, false); len(stop.Archived) != 2 || completionLocation(t, cfg, a, bodyA) != "archive" || completionLocation(t, cfg, b, bodyB) != "archive" {
+				t.Fatal(stop)
+			}
+		})
+	}
+}
 
 func TestOverlappingReceiveRecordsOnlyItsOwnOutput(t *testing.T) {
 	root, cfg := setupConsumeFixture(t)

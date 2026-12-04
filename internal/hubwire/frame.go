@@ -198,6 +198,7 @@ type Pending struct {
 }
 
 type PendingOK struct {
+	Held *int `json:"held,omitempty"`
 	ResponseBase
 	Unread    int  `json:"unread"`
 	Owed      int  `json:"owed"`
@@ -228,10 +229,11 @@ type Tick struct{ RequestBase }
 
 type TickOK struct {
 	ResponseBase
-	Pending  int      `json:"pending"`
-	Skipped  int      `json:"skipped"`
-	Swept    []string `json:"swept,omitempty"`
-	Warnings []string `json:"warnings"`
+	Held     *loop.ReceiveSet `json:"held,omitempty"`
+	Pending  int              `json:"pending"`
+	Skipped  int              `json:"skipped"`
+	Swept    []string         `json:"swept,omitempty"`
+	Warnings []string         `json:"warnings"`
 }
 
 type LeaseRelease struct{ RequestBase }

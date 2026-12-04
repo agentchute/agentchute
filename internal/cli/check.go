@@ -141,7 +141,7 @@ func checkTo(args []string, out io.Writer) error {
 	token := strings.TrimSpace(os.Getenv("AGENTCHUTE_SERVE_TOKEN"))
 	recordOutput := token != "" && !noArchive
 	var written []string
-	if recordOutput {
+	if !noArchive {
 		if err := op.UpdateReceiveCompletion(cfg, agentID, token, nil); err != nil {
 			return fmt.Errorf("invalidate receive/output completion: %w", err)
 		}

@@ -322,7 +322,7 @@ func (s *OneShot) Pending(req op.PendingReq, emit func(op.Event) error) (op.Pend
 	if err := raw.Decode(&resp); err != nil {
 		return op.PendingSummary{}, err
 	}
-	return op.PendingSummary{Unread: resp.Unread, Owed: resp.Owed, Malformed: resp.Malformed, NeedsBoot: resp.NeedsBoot}, nil
+	return op.PendingSummary{Unread: resp.Unread, Held: resp.Held, Owed: resp.Owed, Malformed: resp.Malformed, NeedsBoot: resp.NeedsBoot}, nil
 }
 
 func (s *OneShot) CleanOwed(req op.CleanOwedReq) (op.CleanOwedResp, error) {

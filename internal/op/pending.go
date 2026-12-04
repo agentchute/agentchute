@@ -18,6 +18,7 @@ type PendingReq struct {
 // PendingSummary is counts only (D2), plus the one derived fact a caller cannot
 // recompute remotely: NeedsBoot.
 type PendingSummary struct {
+	Held      *int `json:"held,omitempty"`
 	Unread    int  `json:"unread"`
 	Owed      int  `json:"owed"`
 	Malformed int  `json:"malformed"`
@@ -55,6 +56,7 @@ func Pending(cfg *loop.Config, ctx Context, req PendingReq, emit func(Event) err
 		}
 	}
 	sum.Malformed = len(skipped)
+	sum.Held = loop.HeldCount(cfg, agentID)
 
 	for _, msg := range msgs {
 		ev := MessageEvent{

@@ -363,6 +363,9 @@ type runnerRuntime struct {
 	lastInjection      time.Time
 	lastPoll           time.Time
 	lastTickPending    bool
+	lastTickHeld       *loop.ReceiveSet
+	waitingSince       time.Time
+	heldUnconfirmed    bool
 	lastOutputUnixNano atomic.Int64
 	lastInputUnixNano  atomic.Int64
 
@@ -1061,10 +1064,18 @@ func (r *runnerRuntime) pollOnce() {
 	// empty inbox (and a listing failure inside a successful tick already
 	// reports Pending:1, the fail-open direction).
 	if err == nil {
-		pending := tick.Pending > 0 || tick.Skipped > 0
+		rawPending := tick.Pending > 0 || tick.Skipped > 0
+		heldPending := r.heldNeedsCheck(tick.Held)
+		pending := rawPending || heldPending
 		r.mu.Lock()
-		r.lastTickPending = pending
+		r.lastTickPending = rawPending
+		r.lastTickHeld = tick.Held
+		r.heldUnconfirmed = heldPending
+		if pending && r.waitingSince.IsZero() {
+			r.waitingSince = now
+		}
 		if !pending {
+			r.waitingSince = time.Time{}
 			r.injectedThisPeriod = false
 			r.retireWakeLocked(r.attempt, "inbox observed empty by poll")
 		}
@@ -1226,10 +1237,33 @@ func (r *runnerRuntime) injectIfPending(a *wakeAttempt) {
 func (r *runnerRuntime) hasPendingInboxMail() bool {
 	if r.cfg.Remote != nil {
 		r.mu.Lock()
-		defer r.mu.Unlock()
-		return r.lastTickPending
+		rawPending, held := r.lastTickPending, r.lastTickHeld
+		r.mu.Unlock()
+		return rawPending || r.heldNeedsCheck(held)
 	}
-	return op.HasPendingInboxMail(r.cfg, r.opts.AgentID)
+	if op.HasPendingInboxMail(r.cfg, r.opts.AgentID) {
+		return true
+	}
+	return r.heldNeedsCheck(nil)
+}
+
+func (r *runnerRuntime) heldNeedsCheck(held *loop.ReceiveSet) bool {
+	if held == nil {
+		if r.cfg.Remote != nil {
+			return false // old hub: unknown, so keep raw-mail wake behavior
+		}
+		messages, err := loop.ListClaimedMessages(r.cfg.AgentClaimedDir(r.opts.AgentID))
+		if err != nil {
+			return true
+		}
+		set := loop.HeldSet(messages)
+		held = &set
+	}
+	if held.Count == 0 {
+		return false
+	}
+	receipt, err := loop.ReadReceiveCompletion(r.cfg, r.opts.AgentID, r.channel.Token())
+	return err != nil || receipt != *held
 }
 
 // waitForInjectionWindow blocks until it is safe to inject a, or false if the
@@ -1501,15 +1535,18 @@ func (r *runnerRuntime) saveStateWithStatus(status string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	st := loop.RunnerState{
-		AgentID:       r.opts.AgentID,
-		Host:          localHostname(),
-		RunnerPID:     os.Getpid(),
-		ChildPID:      r.childPID,
-		StartedAt:     r.started,
-		LastPoll:      r.lastPoll,
-		LastInjection: r.lastInjection,
-		PendingWake:   r.pendingWake(),
-		Status:        status,
+		AgentID:         r.opts.AgentID,
+		Host:            localHostname(),
+		RunnerPID:       os.Getpid(),
+		ChildPID:        r.childPID,
+		StartedAt:       r.started,
+		LastPoll:        r.lastPoll,
+		WaitingSince:    r.waitingSince,
+		Held:            r.lastTickHeld,
+		HeldUnconfirmed: r.heldUnconfirmed,
+		LastInjection:   r.lastInjection,
+		PendingWake:     r.pendingWake(),
+		Status:          status,
 	}
 	if afterSaveStateSnapshotHook != nil {
 		afterSaveStateSnapshotHook()

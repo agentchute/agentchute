@@ -411,7 +411,7 @@ func (s *hubSession) dispatch(raw hubwire.RawFrame) (bool, error) {
 		if err != nil {
 			return true, s.writeError(raw.ID, err)
 		}
-		return true, s.write(hubwire.PendingOK{ResponseBase: hubwire.ResponseBase{T: "pending-ok", Re: raw.ID}, Unread: resp.Unread, Owed: resp.Owed, Malformed: resp.Malformed, NeedsBoot: resp.NeedsBoot}, nil)
+		return true, s.write(hubwire.PendingOK{ResponseBase: hubwire.ResponseBase{T: "pending-ok", Re: raw.ID}, Unread: resp.Unread, Held: resp.Held, Owed: resp.Owed, Malformed: resp.Malformed, NeedsBoot: resp.NeedsBoot}, nil)
 	case "clean-owed":
 		if raw.HasBody {
 			return true, s.malformed(raw.ID, "clean-owed cannot carry a body")
@@ -430,7 +430,7 @@ func (s *hubSession) dispatch(raw hubwire.RawFrame) (bool, error) {
 		if err != nil {
 			return errors.Is(err, op.ErrFenced), s.writeError(raw.ID, err)
 		}
-		return false, s.write(hubwire.TickOK{ResponseBase: hubwire.ResponseBase{T: "tick-ok", Re: raw.ID}, Pending: resp.Pending, Skipped: resp.Skipped, Swept: resp.Swept, Warnings: resp.Warnings}, nil)
+		return false, s.write(hubwire.TickOK{ResponseBase: hubwire.ResponseBase{T: "tick-ok", Re: raw.ID}, Pending: resp.Pending, Skipped: resp.Skipped, Swept: resp.Swept, Warnings: resp.Warnings, Held: resp.Held}, nil)
 	case "lease-release":
 		err := s.channel.ReleaseLease()
 		if err != nil && !errors.Is(err, op.ErrFenced) {

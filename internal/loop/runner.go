@@ -17,15 +17,18 @@ var ErrRunnerStateAgentMismatch = errors.New("runner state agent_id mismatch")
 // Pull-only (simple-again Gate 6c): the runner no longer owns a receive socket
 // and a registration publishes no wake target, so there is no SocketPath field.
 type RunnerState struct {
-	AgentID       string    `json:"agent_id"`
-	Host          string    `json:"host,omitempty"`
-	RunnerPID     int       `json:"runner_pid"`
-	ChildPID      int       `json:"child_pid,omitempty"`
-	StartedAt     time.Time `json:"started_at"`
-	LastPoll      time.Time `json:"last_poll,omitempty"`
-	LastInjection time.Time `json:"last_injection,omitempty"`
-	PendingWake   bool      `json:"pending_wake"`
-	Status        string    `json:"status"`
+	AgentID         string      `json:"agent_id"`
+	Host            string      `json:"host,omitempty"`
+	RunnerPID       int         `json:"runner_pid"`
+	ChildPID        int         `json:"child_pid,omitempty"`
+	StartedAt       time.Time   `json:"started_at"`
+	LastPoll        time.Time   `json:"last_poll,omitempty"`
+	WaitingSince    time.Time   `json:"waiting_since,omitempty"`
+	Held            *ReceiveSet `json:"held,omitempty"`
+	HeldUnconfirmed bool        `json:"held_unconfirmed,omitempty"`
+	LastInjection   time.Time   `json:"last_injection,omitempty"`
+	PendingWake     bool        `json:"pending_wake"`
+	Status          string      `json:"status"`
 }
 
 // SaveRunnerState writes runner state atomically under state/<agent>/.

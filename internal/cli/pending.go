@@ -106,6 +106,7 @@ func cmdPending(args []string) error {
 	now := time.Now().UTC()
 	needsBoot := false
 	malformed := 0
+	var held *int
 	entries := make([]pendingEntry, 0)
 	var owedEntries []loop.OwedEntry
 	if cfg.Remote != nil {
@@ -146,6 +147,7 @@ func cmdPending(args []string) error {
 		}
 		needsBoot = sum.NeedsBoot
 		malformed = sum.Malformed
+		held = sum.Held
 	} else {
 		// v0.2.1 enforced enrollment: pending remains a read-only report.
 		if _, err := os.Stat(cfg.AgentRegistrationPath(agentID)); err != nil {
@@ -165,6 +167,7 @@ func cmdPending(args []string) error {
 			}
 		}
 		malformed = len(skipped)
+		held = loop.HeldCount(cfg, agentID)
 		if owed, oerr := loop.LoadOwedLedger(cfg, agentID); oerr == nil {
 			owedEntries = owed.OutstandingOwed()
 		}
@@ -190,24 +193,24 @@ func cmdPending(args []string) error {
 	// context for that hook event. They never exit nonzero — the hook is
 	// for information, not lifecycle gating.
 	if claudeHook == "UserPromptSubmit" || museHook == "UserPromptSubmit" {
-		return emitClaudeUserPromptSubmit(entries, owedEntries, malformed, needsBoot, agentID)
+		return emitClaudeUserPromptSubmit(entries, owedEntries, malformed, held, needsBoot, agentID)
 	}
 	if codexHook == "UserPromptSubmit" {
-		return emitCodexUserPromptSubmit(entries, owedEntries, malformed, needsBoot, agentID)
+		return emitCodexUserPromptSubmit(entries, owedEntries, malformed, held, needsBoot, agentID)
 	}
 	if geminiHook == "BeforeAgent" {
-		return emitHookContextJSON("BeforeAgent", buildPendingContext(entries, owedEntries, malformed, needsBoot, agentID))
+		return emitHookContextJSON("BeforeAgent", buildPendingContext(entries, owedEntries, malformed, held, needsBoot, agentID))
 	}
 	if agyHook == "PreInvocation" {
-		if len(entries) == 0 && len(owedEntries) == 0 && malformed == 0 && !needsBoot {
+		if len(entries) == 0 && len(owedEntries) == 0 && malformed == 0 && (held == nil || *held == 0) && !needsBoot {
 			return emitAgyInjectSteps("")
 		}
-		return emitAgyInjectSteps(buildPendingContext(entries, owedEntries, malformed, needsBoot, agentID))
+		return emitAgyInjectSteps(buildPendingContext(entries, owedEntries, malformed, held, needsBoot, agentID))
 	}
 	if jsonOut {
-		return emitPendingJSON(entries, owedEntries, malformed, needsBoot, agentID)
+		return emitPendingJSON(entries, owedEntries, malformed, held, needsBoot, agentID)
 	}
-	emitPendingText(entries, owedEntries, malformed, needsBoot, agentID)
+	emitPendingText(entries, owedEntries, malformed, held, needsBoot, agentID)
 
 	// Exit code: 0 by default. With --fail-if-any, exit 2 if the inbox has
 	// unread mail OR the agent needs boot — the reasons a scheduler should wake
@@ -264,7 +267,10 @@ var errFailIfAny = fmt.Errorf("agentchute-pending: unread messages exist")
 
 // emitPendingText prints the human-readable pending summary. `owed` are the
 // asker-owned obligations WE are awaiting a reply on (non-blocking).
-func emitPendingText(entries []pendingEntry, owed []loop.OwedEntry, malformed int, needsBoot bool, agentID string) {
+func emitPendingText(entries []pendingEntry, owed []loop.OwedEntry, malformed int, held *int, needsBoot bool, agentID string) {
+	if held != nil && *held > 0 {
+		fmt.Println(heldMailNote(*held))
+	}
 	if needsBoot {
 		fmt.Println(needsBootMessage(agentID))
 	}
@@ -313,8 +319,9 @@ func owedLine(o loop.OwedEntry) string {
 
 // emitPendingJSON prints the structured JSON form. `owed` are the asker-owned
 // obligations WE are awaiting a reply on (non-blocking).
-func emitPendingJSON(entries []pendingEntry, owed []loop.OwedEntry, malformed int, needsBoot bool, agentID string) error {
+func emitPendingJSON(entries []pendingEntry, owed []loop.OwedEntry, malformed int, held *int, needsBoot bool, agentID string) error {
 	out := struct {
+		Held            *int             `json:"held,omitempty"`
 		Count           int              `json:"count"`
 		Malformed       int              `json:"malformed_skipped"`
 		OwedOutstanding int              `json:"owed_outstanding"`
@@ -323,6 +330,7 @@ func emitPendingJSON(entries []pendingEntry, owed []loop.OwedEntry, malformed in
 		Messages        []pendingEntry   `json:"messages"`
 		Owed            []loop.OwedEntry `json:"owed,omitempty"`
 	}{
+		Held:            held,
 		Count:           len(entries),
 		Malformed:       malformed,
 		OwedOutstanding: len(owed),
@@ -343,8 +351,11 @@ func emitPendingJSON(entries []pendingEntry, owed []loop.OwedEntry, malformed in
 // the same regardless of wrapper — only the surrounding JSON envelope
 // differs (and even that converged: Claude Code and codex-cli both accept
 // the same `hookSpecificOutput.additionalContext` nested shape).
-func buildPendingContext(entries []pendingEntry, owed []loop.OwedEntry, malformed int, needsBoot bool, agentID string) string {
+func buildPendingContext(entries []pendingEntry, owed []loop.OwedEntry, malformed int, held *int, needsBoot bool, agentID string) string {
 	var ctx strings.Builder
+	if held != nil && *held > 0 {
+		fmt.Fprintln(&ctx, heldMailNote(*held))
+	}
 	if needsBoot {
 		ctx.WriteString(needsBootMessage(agentID))
 		ctx.WriteString("\n")
@@ -384,7 +395,7 @@ func buildPendingContext(entries []pendingEntry, owed []loop.OwedEntry, malforme
 				fmt.Fprintf(&ctx, "  - %s\n", owedLine(o))
 			}
 		}
-		fmt.Fprintf(&ctx, "Run `agentchute check --as %s` to read and archive, and reply via `agentchute send --from %s --to <peer> --reply-to <ref> --body \"...\"`.", agentID, agentID)
+		fmt.Fprintf(&ctx, "Run `agentchute check --as %s` to claim and read, and reply via `agentchute send --from %s --to <peer> --reply-to <ref> --body \"...\"`.", agentID, agentID)
 	}
 	if malformed > 0 {
 		fmt.Fprintf(&ctx, "\n(%d malformed file(s) need quarantine; run `agentchute check --as %s`.)", malformed, agentID)
@@ -396,8 +407,8 @@ func buildPendingContext(entries []pendingEntry, owed []loop.OwedEntry, malforme
 // JSON shape that injects the pending summary into model-visible developer
 // context. Always exits 0 (returned error nil) so the hook never fails the
 // turn just because mail is pending.
-func emitCodexUserPromptSubmit(entries []pendingEntry, owed []loop.OwedEntry, malformed int, needsBoot bool, agentID string) error {
-	return emitHookContextJSON("UserPromptSubmit", buildPendingContext(entries, owed, malformed, needsBoot, agentID))
+func emitCodexUserPromptSubmit(entries []pendingEntry, owed []loop.OwedEntry, malformed int, held *int, needsBoot bool, agentID string) error {
+	return emitHookContextJSON("UserPromptSubmit", buildPendingContext(entries, owed, malformed, held, needsBoot, agentID))
 }
 
 // emitClaudeUserPromptSubmit emits the Claude-Code-specific hook JSON shape
@@ -408,8 +419,8 @@ func emitCodexUserPromptSubmit(entries []pendingEntry, owed []loop.OwedEntry, ma
 // is currently zero. Kept as a distinct emitter so future wrapper-specific
 // fields (Claude's `sessionTitle`, codex's `statusMessage`, etc.) can
 // diverge without forcing a callsite change.
-func emitClaudeUserPromptSubmit(entries []pendingEntry, owed []loop.OwedEntry, malformed int, needsBoot bool, agentID string) error {
-	return emitHookContextJSON("UserPromptSubmit", buildPendingContext(entries, owed, malformed, needsBoot, agentID))
+func emitClaudeUserPromptSubmit(entries []pendingEntry, owed []loop.OwedEntry, malformed int, held *int, needsBoot bool, agentID string) error {
+	return emitHookContextJSON("UserPromptSubmit", buildPendingContext(entries, owed, malformed, held, needsBoot, agentID))
 }
 
 // emitHookContextJSON writes the canonical hookSpecificOutput envelope to
@@ -502,4 +513,8 @@ func emitAgyInjectSteps(message string) error {
 	}
 	enc := json.NewEncoder(os.Stdout)
 	return enc.Encode(out)
+}
+
+func heldMailNote(count int) string {
+	return fmt.Sprintf("%d held message(s) awaiting acknowledgment", count)
 }
