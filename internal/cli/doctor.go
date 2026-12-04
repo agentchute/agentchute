@@ -21,6 +21,7 @@ import (
 	"github.com/agentchute/agentchute/internal/hubclient"
 	"github.com/agentchute/agentchute/internal/hubwire"
 	"github.com/agentchute/agentchute/internal/loop"
+	"github.com/agentchute/agentchute/internal/op"
 )
 
 // Hook content scan patterns. Each captures one of the three documented
@@ -273,7 +274,21 @@ func runRemoteDoctorChecks(cfg *loop.Config, agentID string, now time.Time) doct
 		return report
 	}
 	hello := session.Hello()
-	_ = session.Close()
+	defer session.Close()
+	if hello.V != 2 {
+		add(doctorCheck{Name: "receive_output_completion", Severity: severityWarn, Message: "held state unknown on this hub connection; upgrade the hub for guarded acknowledgment and held-mail wake"})
+	} else if status, err := session.Status(func(op.Event) error { return nil }); err == nil {
+		for _, row := range status.Agents {
+			if row.AgentID == agentID {
+				if details := mailboxDetails(cfg, agentID, row.Mailbox, status.Now); details != "" {
+					add(doctorCheck{Name: "receive_output_completion", Severity: severityWarn, Message: details})
+				}
+				break
+			}
+		}
+	} else {
+		add(doctorCheck{Name: "receive_output_completion", Severity: severityWarn, Message: fmt.Sprintf("could not inspect held mail: %v", err)})
+	}
 	add(doctorCheck{Name: "hub_connect", Severity: severityOK, Message: fmt.Sprintf("rtt %s, host key %s", time.Since(started).Round(time.Millisecond), hubCfg.HostKeyFingerprint)})
 	if hello.Agent != agentID {
 		add(doctorCheck{Name: "hub_identity", Severity: severityBlocker, Message: "E_IDENTITY: " + hubIdentityError(hello.Agent, agentID).Error()})
@@ -1340,6 +1355,9 @@ func checkInboxState(cfg *loop.Config, agentID string) doctorCheck {
 			Severity: severityWarn,
 			Message:  fmt.Sprintf("%d unread + %d malformed file(s) in inbox; malformed files block `gate --before finish` until quarantined via `check`", len(msgs), len(skipped)),
 		}
+	}
+	if details := mailboxDetails(cfg, agentID, op.InspectMailbox(cfg, agentID), time.Now().UTC()); details != "" {
+		return doctorCheck{Name: "inbox_state", Severity: severityWarn, Message: fmt.Sprintf("%d unread direct message(s) in inbox, %s", len(msgs), details)}
 	}
 	if len(msgs) > 0 {
 		return doctorCheck{

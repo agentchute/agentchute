@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,11 +21,137 @@ import (
 	"github.com/creack/pty"
 
 	"github.com/agentchute/agentchute/internal/hubclient"
+	"github.com/agentchute/agentchute/internal/hubwire"
 	"github.com/agentchute/agentchute/internal/loop"
 	"github.com/agentchute/agentchute/internal/op"
 )
 
 type completionWriteFunc func([]byte) (int, error)
+
+func TestReceiveRequiresRemoteTerminalAfterCompleteMessage(t *testing.T) {
+	root, cfg := setupConsumeFixture(t)
+	sent, body := completionSend(t, cfg, "last message body")
+	lease := completionLease(t, cfg)
+	remote, err := loop.ParseRemoteURL("ssh://fixture.invalid/receive-terminal")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := hubclient.WriteHubConfig(remote.HubID, &hubclient.HubConfig{URL: remote.URL, JoinedAs: []string{"bob"}, Pool: root, Pool12: fixturePoolID}); err != nil {
+		t.Fatal(err)
+	}
+	saved := openRemoteOneShot
+	t.Cleanup(func() { openRemoteOneShot = saved })
+	done := make(chan error, 1)
+	openRemoteOneShot = func(_ *loop.Config, actor string) (*hubclient.OneShot, error) {
+		client, server := net.Pipe()
+		go func() {
+			defer server.Close()
+			r, w := hubwire.NewReader(server), hubwire.NewWriter(server)
+			hello, err := r.Read()
+			if err == nil {
+				err = w.Write(hubwire.HelloOK{ResponseBase: hubwire.ResponseBase{T: "hello-ok", Re: hello.ID}, V: 2, Agent: actor}, nil)
+			}
+			if err == nil {
+				var req hubwire.RawFrame
+				req, err = r.Read()
+				if err == nil {
+					err = w.Write(hubwire.Message{ResponseBase: hubwire.ResponseBase{T: "msg", Re: req.ID}, Filename: sent.Filename, Sender: "alice", Stamp: time.Now().UTC().Format(time.RFC3339Nano)}, body)
+				}
+			}
+			done <- err // Disconnect before check-ok.
+		}()
+		return hubclient.OpenOneShotTransport(client, remote, actor, "test")
+	}
+	var out bytes.Buffer
+	err = checkTo([]string{"--as", "bob", "--control-repo", remote.URL}, &out)
+	if serverErr := <-done; serverErr != nil {
+		t.Fatal(serverErr)
+	}
+	if err == nil || !strings.Contains(out.String(), "last message body") {
+		t.Fatalf("check: %v, output %q", err, out.String())
+	}
+	if _, err := loop.ReadReceiveCompletion(&loop.Config{LoopDir: remote.ShadowLoopDir}, "bob", lease.Token); err == nil {
+		t.Fatal("missing terminal recorded receive/output completion")
+	}
+}
+
+func TestHeldTaskCanReceiveItsReplyBeforeStop(t *testing.T) {
+	root, cfg := setupConsumeFixture(t)
+	completionSend(t, cfg, strings.Repeat("initial work ", 1300))
+	lease := completionLease(t, cfg)
+	args := []string{"--as", "bob", "--control-repo", root}
+	if err := checkTo(args, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	ask, err := op.Send(cfg, op.Context{ActorID: "bob"}, op.SendReq{To: "alice", Ask: true, Content: loop.ComposeMessage("bob", "", "need answer"), ServeToken: lease.Token})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = op.Send(cfg, op.Context{ActorID: "alice"}, op.SendReq{To: "bob", Content: loop.ComposeMessage("alice", ask.Ref, "answer to the open task")})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := checkTo(args, &out); err != nil || !strings.Contains(out.String(), "initial work") || !strings.Contains(out.String(), "answer to the open task") {
+		t.Fatalf("same-turn reply: %v", err)
+	}
+	if ledger, err := loop.LoadOwedLedger(cfg, "bob"); err != nil || len(ledger.OutstandingOwed()) != 0 {
+		t.Fatalf("reply obligation: %v %v", ledger, err)
+	}
+	if stop := completionStop(t, root, false); len(stop.Archived) != 2 {
+		t.Fatal(stop)
+	}
+}
+
+func TestUnreadableHeldReportedAcrossTurns(t *testing.T) {
+	root, cfg := setupConsumeFixture(t)
+	msg, _ := completionSend(t, cfg, "held body")
+	completionLease(t, cfg)
+	args := []string{"--as", "bob", "--control-repo", root}
+	if err := checkTo(args, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(cfg.AgentClaimedDir("bob"), msg.Filename)
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, 0600) })
+	for i := 0; i < 2; i++ {
+		if err := checkTo(args, io.Discard); err == nil || !strings.Contains(err.Error(), path) {
+			t.Fatalf("check: %v", err)
+		}
+		if stop := completionStop(t, root, false); len(stop.Archived) != 0 || stop.ClaimedResidue != 1 {
+			t.Fatal(stop)
+		}
+		if _, err := loop.ReadGuardLatch(cfg, "bob"); !os.IsNotExist(err) {
+			t.Fatalf("latch: %v", err)
+		}
+	}
+	if err := loop.SaveRunnerState(cfg, loop.RunnerState{AgentID: "bob", Status: "active", PendingWake: true}); err != nil {
+		t.Fatal(err)
+	}
+	status, err := captureStdout(t, func() error { return cmdStatus(args) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	doctor := checkInboxState(cfg, "bob")
+	for _, output := range []string{status, doctor.Message} {
+		for _, want := range []string{msg.Filename, "oldest waiting", "cue parked", "without confirmed receive/output completion"} {
+			if !strings.Contains(output, want) {
+				t.Fatalf("missing %q in %s", want, output)
+			}
+		}
+	}
+	if err := os.Chmod(path, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkTo(args, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if stop := completionStop(t, root, false); len(stop.Archived) != 1 {
+		t.Fatal(stop)
+	}
+}
 
 // The child writes its real stdout through a PTY or a pipe, as a wrapper does.
 func TestInterruptedOutputChild(t *testing.T) {

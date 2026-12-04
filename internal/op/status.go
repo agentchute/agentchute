@@ -21,12 +21,13 @@ type StatusReq struct{}
 // The four registration-sourced fields keep the frontmatter's own key names, so
 // one field is never spelled two ways across views.
 type StatusAgent struct {
-	AgentID         string    `json:"agent_id"`
-	LastSeen        time.Time `json:"last_seen"`
-	Host            string    `json:"host"`
-	ProtocolVersion int       `json:"v"`
-	InboxDepth      int       `json:"inbox_depth"` // hub-derived: a remote client cannot stat the hub's inboxes
-	Status          string    `json:"status"`      // hub-derived: reads the serve claim and the pool's stale_after
+	Mailbox         *MailboxObservation `json:"mailbox,omitempty"`
+	AgentID         string              `json:"agent_id"`
+	LastSeen        time.Time           `json:"last_seen"`
+	Host            string              `json:"host"`
+	ProtocolVersion int                 `json:"v"`
+	InboxDepth      int                 `json:"inbox_depth"` // hub-derived: a remote client cannot stat the hub's inboxes
+	Status          string              `json:"status"`      // hub-derived: reads the serve claim and the pool's stale_after
 }
 
 // StatusResp is the whole pool, in `status`'s own sort order.
@@ -84,6 +85,7 @@ func Status(cfg *loop.Config, ctx Context, _ StatusReq, emit func(Event) error) 
 			Host:            reg.Host,
 			ProtocolVersion: reg.ProtocolVersion,
 			InboxDepth:      inboxDepth(cfg.AgentInboxDir(id)),
+			Mailbox:         InspectMailbox(cfg, id),
 			Status:          registrationStatusLabel(cfg, reg, now),
 		})
 	}
@@ -128,4 +130,55 @@ func registrationStatusLabel(cfg *loop.Config, reg *loop.Registration, now time.
 		return "stale-would-sweep"
 	}
 	return "fresh"
+}
+
+// MailboxObservation is read only on demand by status and doctor. A hub may
+// lack a remote runner's client-local receive/output completion and cue state.
+type MailboxObservation struct {
+	RawWaiting    bool             `json:"raw_waiting,omitempty"`
+	Held          *loop.ReceiveSet `json:"held,omitempty"`
+	Confirmed     bool             `json:"output_confirmed,omitempty"`
+	OldestWaiting *time.Time       `json:"oldest_waiting,omitempty"`
+	Parked        bool             `json:"parked,omitempty"`
+	Obstruction   string           `json:"obstruction,omitempty"`
+}
+
+func InspectMailbox(cfg *loop.Config, id string) *MailboxObservation {
+	var obs MailboxObservation
+	raw, _, _ := loop.ListInboxMessagesWithSkipped(cfg.AgentInboxDir(id))
+	obs.RawWaiting = len(raw) > 0
+	held, err := loop.ListClaimedMessages(cfg.AgentClaimedDir(id))
+	if err != nil {
+		obs.Obstruction = err.Error()
+	}
+	if len(held) > 0 {
+		set := loop.HeldSet(held)
+		obs.Held = &set
+		if claim, err := loop.ReadServeClaim(cfg, id); err == nil && !loop.ClaimIsStale(claim, time.Now().UTC()) {
+			completed, err := loop.ReadReceiveCompletion(cfg, id, claim.ServeToken)
+			obs.Confirmed = err == nil && completed == set
+		}
+		for _, msg := range held {
+			if err := loop.CheckHeldReadable(msg.Path); err != nil {
+				obs.Obstruction = err.Error()
+				break
+			}
+		}
+		if !obs.Confirmed {
+			raw = append(raw, held...)
+		}
+	}
+	for _, msg := range raw {
+		if obs.OldestWaiting == nil || msg.Timestamp.Before(*obs.OldestWaiting) {
+			stamp := msg.Timestamp
+			obs.OldestWaiting = &stamp
+		}
+	}
+	if obs.Held == nil && obs.OldestWaiting == nil && obs.Obstruction == "" {
+		return nil
+	}
+	if st, err := loop.LoadRunnerState(cfg, id); err == nil && st.Status == "active" {
+		obs.Parked = st.PendingWake
+	}
+	return &obs
 }

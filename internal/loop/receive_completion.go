@@ -106,3 +106,21 @@ func HeldCount(cfg *Config, id string) *int {
 	count := len(messages)
 	return &count
 }
+
+// CheckHeldReadable inspects the same regular-file and size constraints as
+// check without reading every held body to render a status report.
+func CheckHeldReadable(path string) error {
+	f, err := openRegularNoFollow(path)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	if st.Size() > MaxInboxMessageBytes {
+		return &FileTooLargeError{Path: path, Max: MaxInboxMessageBytes}
+	}
+	return nil
+}
