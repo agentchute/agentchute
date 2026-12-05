@@ -238,3 +238,40 @@ func TestSSHDRemoteStatusRowsAnd64KiBPrefix(t *testing.T) {
 		t.Fatalf("truncated status = %v\nstdout:\n%s\nstderr:\n%s", err, stdout, stderr)
 	}
 }
+
+func TestSSHDRemoteHeldObstruction(t *testing.T) {
+	h := newSSHDHarness(t)
+	checkout := h.newCheckout()
+	const id = "zz-held-reader"
+	run := func(args ...string) string {
+		t.Helper()
+		out, stderr, err := h.runCLI(checkout, args...)
+		if err != nil {
+			t.Fatalf("%v: %v\n%s\n%s", args, err, out, stderr)
+		}
+		return out
+	}
+	run("hub", "join", h.remote.URL, "--as", id)
+	run("register", "--as", id, "--vendor", "test")
+	path := h.cfg.AgentClaimedDir(id)
+	if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("obstruction"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, cmd := range []string{"status", "doctor"} {
+		out := run(cmd, "--as", id)
+		if !strings.Contains(out, "held-mail obstruction") || !strings.Contains(out, ".claimed") || !strings.Contains(out, "not a directory") {
+			t.Fatalf("%s: %s", cmd, out)
+		}
+	}
+	vendor := "test"
+	_, err := op.Register(h.cfg, op.Context{ActorID: "aa-large"}, op.RegisterReq{Vendor: &vendor, Host: strings.Repeat("z", 66<<10)}, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out := run("doctor", "--as", id); !strings.Contains(out, "held state unknown: the hub truncated") {
+		t.Fatal(out)
+	}
+}

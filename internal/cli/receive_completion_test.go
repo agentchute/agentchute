@@ -531,3 +531,51 @@ func TestReceiveDeathBeforeEmit(t *testing.T) {
 		t.Fatalf("after recovery: %+v", r)
 	}
 }
+
+func TestUnlistableHeldFolderStatusAndDoctor(t *testing.T) {
+	root, cfg := setupConsumeFixture(t)
+	path := cfg.AgentClaimedDir("bob")
+	// ENOTDIR works even as root; EACCES is also checked when enforced.
+	for _, tc := range []struct {
+		name   string
+		dir    bool
+		detail string
+	}{{"not-a-directory", false, "not a directory"}, {"unreadable", true, "permission denied"}} {
+		t.Run(tc.name, func(t *testing.T) {
+			if tc.dir {
+				if err := os.MkdirAll(path, 0700); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.Chmod(path, 0); err != nil {
+					t.Fatal(err)
+				}
+				defer os.Chmod(path, 0700)
+				if _, err := os.ReadDir(path); err == nil {
+					t.Skip("process can bypass directory permissions")
+				}
+			} else {
+				if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(path, []byte("obstruction"), 0600); err != nil {
+					t.Fatal(err)
+				}
+				defer os.Remove(path)
+			}
+			bad := filepath.Join(cfg.AgentInboxDir("bob"), "unparseable.md")
+			if err := os.WriteFile(bad, []byte("malformed"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			defer os.Remove(bad)
+			status, err := captureStdout(t, func() error { return cmdStatus([]string{"--control-repo", root, "--as", "bob"}) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, s := range []string{status, checkInboxState(cfg, "bob").Message} {
+				if !strings.Contains(s, "held-mail obstruction") || !strings.Contains(s, filepath.Base(path)) || !strings.Contains(s, tc.detail) {
+					t.Fatal(s)
+				}
+			}
+		})
+	}
+}
