@@ -369,7 +369,7 @@ func TestRunnerLoneEscape(t *testing.T) {
 	if !d.since.IsZero() || d.pausedSince().IsZero() {
 		t.Fatal("ambiguous prefix must temporarily hold writes")
 	}
-	d.finishLoneEscape(now.Add(loneEscapeDelay))
+	d.expireAmbiguousEscape(now.Add(loneEscapeDelay))
 	if d.state != inputPlain || d.since.IsZero() || d.enter {
 		t.Fatal("standalone Escape is a key")
 	}

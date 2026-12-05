@@ -136,15 +136,17 @@ func (d *runnerInput) key(now time.Time, enter, backslash bool) {
 	d.lastKey = now
 }
 
-func (d *runnerInput) finishLoneEscape(now time.Time) {
-	if d.state == inputEscape && now.Sub(d.sequenceAt) >= loneEscapeDelay {
+func (d *runnerInput) expireAmbiguousEscape(now time.Time) {
+	// ESC followed by a string introducer can also be a single Alt key chord.
+	open := d.state == inputEscape || d.state == inputString || d.state == inputStringEscape
+	if open && now.Sub(d.sequenceAt) >= loneEscapeDelay {
 		d.key(d.sequenceAt, false, false)
 		d.state, d.sequenceAt = inputPlain, time.Time{}
 	}
 }
 
 func (d *runnerInput) observe(data []byte, now time.Time) {
-	d.finishLoneEscape(now)
+	d.expireAmbiguousEscape(now)
 	for _, b := range data {
 		if d.paste {
 			// Only the end delimiter is special inside a paste, including

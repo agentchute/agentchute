@@ -386,7 +386,8 @@ type wakeAttempt struct {
 	// retired is closed by retireWake. The waiter selects on it, so retirement
 	// actually stops the wait rather than leaving a goroutine parked behind a
 	// wrapper that never goes idle (codex-tui repainting every 150 ms).
-	retired chan struct{}
+	retired     chan struct{}
+	interrupted bool // owned by injectLoop across retries of this attempt
 }
 
 func newWakeAttempt(id uint64, recue bool) *wakeAttempt {
@@ -1308,9 +1309,10 @@ func (r *runnerRuntime) waitForInjectionWindow(a *wakeAttempt) bool {
 			if r.isIdle() {
 				return true
 			}
-			escalate := !a.recue && (r.opts.InterruptPolicy == interruptAlways ||
+			escalate := !a.recue && !a.interrupted && (r.opts.InterruptPolicy == interruptAlways ||
 				(r.opts.InterruptPolicy == interruptAfterGrace && time.Since(started) >= r.opts.BusyGrace))
 			if escalate && r.writeAutomatic([]byte{0x03}) != errDraftActive {
+				a.interrupted = true
 				time.Sleep(300 * time.Millisecond)
 				return true
 			}
@@ -1555,7 +1557,7 @@ func (r *runnerRuntime) refreshPromptSubmission() {
 	defer r.ptmxMu.Unlock()
 	d := &r.input
 	now := time.Now()
-	d.finishLoneEscape(now)
+	d.expireAmbiguousEscape(now)
 	delay := info.ModTime().Sub(d.lastKey)
 	if d.enter && d.sequenceAt.IsZero() && delay > 0 && delay <= submitWindow && !info.ModTime().After(now) {
 		d.since, d.enter = time.Time{}, false
