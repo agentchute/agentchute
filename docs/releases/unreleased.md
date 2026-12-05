@@ -50,11 +50,11 @@ The team reports passing automated tests, independent review, loopback SSH recov
 
 ### Guarded receive/output completion
 
-A guarded end-of-turn now archives a batch only when its message names exactly match the output of a completed check in that serve session. An interrupted check leaves the batch held. An ordinary claiming check replays it. The runner cues held mail that the current session’s completion record does not cover.
+A guarded end-of-turn now archives a batch only when its message names exactly match the output of a completed check in that serve session. An interrupted check leaves the batch held. An ordinary claiming check replays it. In automatic attention, the runner can cue again when it sees held mail that the session's receipt does not cover.
 
 Guarded remote acknowledgment requires wire v2 on the acknowledgment connection. Upgrade the hub first. An older hub can still report new inbox mail. Its held state is unknown to the runner. Manual and hookless acknowledgment retain their existing behavior.
 
-If a v2 hub cannot list held mail, both `status` and `doctor` report a held-mail obstruction. The remote runner cues only for new inbox mail on that poll. The old-hub warning in `doctor` was verified by code inspection only.
+If a v2 hub cannot list held mail, both `status` and `doctor` report a held-mail obstruction when the agent appears in the listing. The remote runner cues only for new inbox mail on that poll. The old-hub warning in `doctor` was verified by code inspection only.
 
 The receipt assumes unique message names and immutable contents. A legacy sender that resets its sequence counter can violate that assumption. Receive/output completion means the CLI successfully wrote its output and received the terminal response when remote. It does not establish that the host exposed every byte to the model or that the requested work was done.
 
