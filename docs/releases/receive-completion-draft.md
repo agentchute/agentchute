@@ -18,6 +18,6 @@ Use automatic attention (`--attention auto`, the default) for any session that m
 
 If mail arrives while you have a half-typed line in an automatic session, the runner can append its cue to your line and submit both together. This can happen in the coordinator while you type a plan.
 
-Choose manual attention (`--attention manual`) only for a session you drive by hand the whole time. The runner never types, so the session cannot wake on its own. Mail waits until you prompt the agent, ask it to check, or run `agentchute check --as <id>`.
+Choose manual attention only for a session you drive by hand the whole time. Launch it with `ac --attention manual serve <wrapper>`, placing the flag before `serve`. The runner never types, so the session cannot wake on its own. To read waiting mail, ask the agent to check or run `agentchute check --as <id>`. On wrappers with a prompt-submitted hook, submitting a prompt also tells the agent when mail is waiting.
 
 The mode is fixed at launch. You can see it in `status` and `doctor` on the runner host. Relaunch to change it.
