@@ -14,6 +14,10 @@ Held messages replay on each check. This preserves same-turn replies and can exc
 
 ## Choosing an attention mode
 
-For an interactive session, launch with `ac --attention manual serve claude` (or another wrapper). Human keystrokes pass through. The runner still polls and renews the lease, but never types cue text, a submit key or Ctrl-C. To read waiting mail, ask the agent to check its inbox or run `agentchute check --as <id>`. On wrappers with a prompt-submitted hook, submitting a prompt shows the agent its waiting-mail notice. The finish gate still checks unread mail.
+Use automatic attention (`--attention auto`, the default) for any session that must wake on its own. This includes workers and the coordinator that runs the team after you hand off a plan. The coordinator stays responsible after its turn ends. A cue for new mail wakes it to continue the work.
 
-The default, `--attention auto`, is for dedicated sessions nobody types in. It can append a cue to a half-typed line and submit both. The choice is fixed until you relaunch. Both modes appear at startup and in `status` and `doctor` on the runner host. For a remote lane, the mode is stored on the joined client.
+If mail arrives while you have a half-typed line in an automatic session, the runner can append its cue to your line and submit both together. This can happen in the coordinator while you type a plan.
+
+Choose manual attention (`--attention manual`) only for a session you drive by hand the whole time. The runner never types, so the session cannot wake on its own. Mail waits until you prompt the agent, ask it to check, or run `agentchute check --as <id>`.
+
+The mode is fixed at launch. You can see it in `status` and `doctor` on the runner host. Relaunch to change it.
