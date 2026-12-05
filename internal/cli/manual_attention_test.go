@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -319,5 +320,36 @@ func TestManualAttentionPTY(t *testing.T) {
 				t.Fatalf("PTY received %q after check and turn-end", got)
 			}
 		})
+	}
+}
+
+// A runner on another host of a shared-mount pool died two hours ago. Its
+// serve claim is long stale and its row is not lease-held, but runner.json
+// still says active. status and doctor must not report its mode as in force.
+func TestR6DeadRemoteHostRunnerModeNotShown(t *testing.T) {
+	root, cfg := setupConsumeFixture(t)
+	old := time.Now().UTC().Add(-2 * time.Hour)
+	claim := loop.ServeClaim{ID: "bob", Host: "other-host", PID: 4242, ServeToken: "dead", StartedAt: old, LastSeen: old}
+	data, err := json.Marshal(claim)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(cfg.AgentStateDir("bob"), "serve.claim"), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := loop.ReadServeClaim(cfg, "bob"); err != nil || !loop.ClaimIsStale(got, time.Now().UTC()) {
+		t.Fatalf("fixture claim: %+v %v", got, err)
+	}
+	if err := loop.SaveRunnerState(cfg, loop.RunnerState{AgentID: "bob", Host: "other-host", RunnerPID: 4242, StartedAt: old.Add(time.Second), Status: "active", Attention: loop.AttentionManual}); err != nil {
+		t.Fatal(err)
+	}
+	for name, cmd := range map[string]func([]string) error{"status": cmdStatus, "doctor": cmdDoctor} {
+		out, err := captureStdout(t, func() error { return cmd([]string{"--as", "bob", "--control-repo", root}) })
+		if err != nil && !errors.Is(err, errBlocked) {
+			t.Fatal(err)
+		}
+		if strings.Contains(out, "attention manual") {
+			t.Errorf("%s reports the mode of a runner whose claim is stale:\n%s", name, out)
+		}
 	}
 }

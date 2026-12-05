@@ -322,7 +322,7 @@ func runnerAttention(cfg *loop.Config, id string) string {
 	}
 	if cfg.Remote == nil {
 		claim, err := loop.ReadServeClaim(cfg, id)
-		if err != nil || claim.Host != st.Host || claim.PID != st.RunnerPID || claim.StartedAt.After(st.StartedAt) {
+		if err != nil || loop.ClaimIsStale(claim, time.Now().UTC()) || claim.Host != st.Host || claim.PID != st.RunnerPID || claim.StartedAt.After(st.StartedAt) {
 			return ""
 		}
 	}
