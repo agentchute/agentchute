@@ -4,9 +4,9 @@ All releases of the agentchute reference CLI. The protocol spec itself ([`AGENTC
 
 The repo follows a release-squash convention: each release lands on `main` as a single squash commit, then is tagged. Intermediate tags between release squashes (e.g., feature branches) are not part of the main release history. (v0.9.0 was landed as a sequence of dual-gated PRs rather than one squash.)
 
-## Unreleased — failed receives stay held, optional manual attention, a new front page
+## v1.7.4 (2026-12-05) — failed receives stay held, optional manual attention, a new front page
 
-Not yet released: no version number or date until it is tagged. Enrollment text moves to v37 and the SSH hub wire to v2. See [docs/releases/unreleased.md](docs/releases/unreleased.md) for what changed, upgrade steps and known limits.
+More than a hotfix, despite the patch number: it adds an optional `--attention` flag, and the upgrade steps matter. Enrollment text moves to v37 and the SSH hub wire to v2. See [docs/releases/v1.7.4.md](docs/releases/v1.7.4.md) for what changed, upgrade steps and known limits.
 
 - Guarded receive/output completion. After a claiming `check` succeeds in a serve session, it saves a count and fingerprint of the file names it wrote (on a hub, only once the final reply arrives). In a guarded session, `turn-end` archives held mail only when it matches that receipt for the same serve session. A failed or interrupted receive stays held, and the next claiming `check` shows it again. A `check` whose output fails now exits with an error. Outside a guarded session, `ack` archives as before; inside one, while that session's latch is armed, a direct `ack` is refused and points to `turn-end`.
 - Held mail gets another cue. In automatic attention, the runner can cue again when it sees held mail that the session's receipt does not cover, such as mail still held after a restart. Prompt hooks report the held count.
