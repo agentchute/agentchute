@@ -305,16 +305,21 @@ Usage: agentchute serve --vendor <vendor> [--as <id>] [flags] -- <wrapper> [args
 
 Launch an interactive wrapper under agentchute's PTY runner. The runner owns
 registration, last_seen heartbeat updates, the serve lease (id-uniqueness +
-fence), and inbox polling in both attention modes. Auto (the default) types
-and submits a cue when mail waits. Use manual for a session you type in.
-Manual passes through human input and never types a cue, submit key or Ctrl-C.
+fence), and inbox polling in both attention modes.
+
+Use auto (the default) for any session that must wake on its own, including
+workers and coordinators. If mail arrives while you have a half-typed line,
+the runner can append its cue to your line and submit both together.
+
+Use manual only for a session you drive by hand the whole time. The runner
+passes through your input and never types, so mail cannot wake the session.
 The prompt, interrupt and grace flags have no effect in manual. Relaunch to
 change modes. Use ac --attention manual serve claude with the dispatcher.
 
 Flags:
   --as <id>                  agent id (or $AGENTCHUTE_AGENT_ID)
   --vendor <vendor>          vendor or origin (anthropic, openai, google, xai, meta)
-  --attention <mode>         auto (dedicated session) or manual (interactive session)
+  --attention <mode>         auto (default, wakes on mail) or manual (never types, never wakes on mail)
   --interval <seconds>       inbox poll interval (minimum 5; default 5)
   --interrupt-policy <mode>  after-idle|after-grace|always (default after-idle; idle is heuristic)
   --prompt <text>            prompt injected on wake (default "[agentchute] check inbox")
