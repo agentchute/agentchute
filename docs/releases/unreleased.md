@@ -37,6 +37,10 @@ Ask the agent to **check inbox** when you want it to read mail. The selected mod
 - A successful receive means the program finished writing the output; it cannot prove the host showed every byte to the model or that the work was completed. Direct acknowledgment in unguarded or hookless sessions keeps its existing behavior.
 - Repeated checks still replay held mail in full. An unreadable held file needs repair, and a worker that goes silent can still stall the team.
 
+## Checked in practice
+
+The team reports passing automated tests, independent review, loopback SSH recovery tests, real Claude Code and Codex sessions, and an autonomous team task on the installed candidate.
+
 ## Technical detail
 
 ### Upgrade facts

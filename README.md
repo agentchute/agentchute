@@ -71,4 +71,3 @@ macOS and Linux; Windows through WSL. [MIT license](LICENSE).
 [![Coding agents exchanging messages in their terminals](web/images/demo-poster.png)](https://agentchute.dev/images/demo.mp4)
 
 </details>
-
