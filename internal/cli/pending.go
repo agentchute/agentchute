@@ -16,12 +16,13 @@ import (
 )
 
 // cmdPending lists unread inbox messages without archiving, quarantining,
-// or poking peers. Strictly side-effect-free; safe to invoke from hooks.
+// or poking peers. Submit hooks also timestamp their local runner marker.
 // Distinct from `check` which is the consume-and-archive operation.
 //
 // Lifecycle hooks should prefer `pending` (or `boot --context-only`) over
 // bare `check`; see AGENTCHUTE.md §6.3 and the v0.1.1 spec.
 func cmdPending(args []string) error {
+	hookStarted := time.Now()
 	fs := flag.NewFlagSet("pending", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 
@@ -85,6 +86,11 @@ func cmdPending(args []string) error {
 	}
 	if err := loop.ValidateAgentID(agentID); err != nil {
 		return err
+	}
+
+	// Timestamp the hook's entry, before discovery or hub I/O can delay it.
+	if codexHook == "UserPromptSubmit" || claudeHook == "UserPromptSubmit" {
+		recordPromptSubmit(cfg, agentID, hookStarted)
 	}
 
 	// Staleness annotation is ON BY DEFAULT at the same threshold `check`

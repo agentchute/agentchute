@@ -145,8 +145,8 @@ type MailboxObservation struct {
 
 func InspectMailbox(cfg *loop.Config, id string) *MailboxObservation {
 	var obs MailboxObservation
-	raw, _, _ := loop.ListInboxMessagesWithSkipped(cfg.AgentInboxDir(id))
-	obs.RawWaiting = len(raw) > 0
+	raw, skipped, _ := loop.ListInboxMessagesWithSkipped(cfg.AgentInboxDir(id))
+	obs.RawWaiting = len(raw) > 0 || len(skipped) > 0
 	held, err := loop.ListClaimedMessages(cfg.AgentClaimedDir(id))
 	if err != nil {
 		obs.Obstruction = err.Error()
@@ -174,7 +174,7 @@ func InspectMailbox(cfg *loop.Config, id string) *MailboxObservation {
 			obs.OldestWaiting = &stamp
 		}
 	}
-	if obs.Held == nil && obs.OldestWaiting == nil && obs.Obstruction == "" {
+	if !obs.RawWaiting && obs.Held == nil && obs.OldestWaiting == nil && obs.Obstruction == "" {
 		return nil
 	}
 	if st, err := loop.LoadRunnerState(cfg, id); err == nil && st.Status == "active" {

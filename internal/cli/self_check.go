@@ -19,6 +19,7 @@ var selfCheckNow = func() time.Time { return time.Now().UTC() }
 // host are reconciled with the current process environment. It never archives
 // inbox mail.
 func cmdSelfCheck(args []string) error {
+	hookStarted := time.Now()
 	fs := flag.NewFlagSet("self-check", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 
@@ -84,6 +85,9 @@ func cmdSelfCheck(args []string) error {
 		return err
 	}
 
+	if museHook == "UserPromptSubmit" {
+		recordPromptSubmit(cfg, agentID, hookStarted)
+	}
 	now := selfCheckNow()
 	if cfg.Remote != nil && remoteHookCached(cfg) {
 		fmt.Fprintln(os.Stderr, "hub unreachable; skipping (will retry next event)")

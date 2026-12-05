@@ -311,11 +311,17 @@ func protocolVersionWarning(reg *loop.Registration) string {
 
 func mailboxDetails(cfg *loop.Config, id string, obs *op.MailboxObservation, now time.Time) string {
 	if obs == nil {
-		return ""
+		obs = &op.MailboxObservation{}
 	}
 	confirmed, parked := obs.Confirmed, obs.Parked
-	if cfg.Remote != nil {
-		if st, err := loop.LoadRunnerState(cfg, id); err == nil && st.Status == "active" {
+	var draftSince *time.Time
+	var submitSeen bool
+	if st, err := loop.LoadRunnerState(cfg, id); err == nil && st.Status == "active" {
+		draftSince, submitSeen = st.DraftSince, st.PromptSubmitSeen
+		if draftSince != nil && st.WaitingSince.After(*draftSince) {
+			draftSince = &st.WaitingSince
+		}
+		if cfg.Remote != nil {
 			parked = st.PendingWake
 			if st.Held != nil && obs.Held != nil && *st.Held == *obs.Held {
 				confirmed = !st.HeldUnconfirmed
@@ -335,7 +341,12 @@ func mailboxDetails(cfg *loop.Config, id string, obs *op.MailboxObservation, now
 		}
 		details = append(details, text)
 	}
-	if parked {
+	if draftSince != nil {
+		details = append(details, fmt.Sprintf("cue waiting %s for a prompt to be submitted in this session; read now with `agentchute check --as %s`", humanAge(now.Sub(*draftSince)), id))
+		if !submitSeen {
+			details = append(details, "no prompt-submitted note seen in this serve session")
+		}
+	} else if parked {
 		details = append(details, "cue parked at last runner observation")
 	}
 	if obs.Obstruction != "" {

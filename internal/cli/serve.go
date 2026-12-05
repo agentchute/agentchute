@@ -347,6 +347,9 @@ type runnerRuntime struct {
 
 	mu                sync.Mutex
 	ptmxMu            sync.Mutex
+	input             runnerInput // protected by ptmxMu, together with all writes to the wrapper
+	submitSeen        atomic.Bool
+	inputSince        atomic.Int64 // last observed pause; status never blocks on a PTY write
 	stopOnce          sync.Once
 	pollWG            sync.WaitGroup
 	shutdownRequested atomic.Bool
@@ -618,11 +621,16 @@ func runWrapper(cfg *loop.Config, opts runnerOptions, cwd string) error {
 	}
 
 	rt := newRunnerRuntime(cfg, opts, cwd, lease, heartbeatTemplate(cfg, opts))
+	rt.diag = diag
+	rt.startInputTracking()
+	if rt.input.submitPath != "" {
+		defer os.Remove(rt.input.submitPath)
+		rt.publishInputPause()
+	}
 	rt.childPID = cmd.Process.Pid
 	rt.cmd = cmd
 	rt.ptmx = ptmx
 	rt.done = done
-	rt.diag = diag
 	nowUnix := time.Now().UnixNano()
 	rt.lastOutputUnixNano.Store(nowUnix)
 	rt.lastInputUnixNano.Store(nowUnix)
@@ -817,11 +825,16 @@ func runRemoteWrapperOnce(cfg *loop.Config, opts runnerOptions, cwd string) remo
 	}
 
 	rt := newRunnerRuntime(cfg, opts, cwd, nil, loop.Registration{}, channel)
+	rt.diag = diag
+	rt.startInputTracking()
+	if rt.input.submitPath != "" {
+		defer os.Remove(rt.input.submitPath)
+		rt.publishInputPause()
+	}
 	rt.childPID = cmd.Process.Pid
 	rt.cmd = cmd
 	rt.ptmx = ptmx
 	rt.done = done
-	rt.diag = diag
 	nowUnix := time.Now().UnixNano()
 	rt.lastOutputUnixNano.Store(nowUnix)
 	rt.lastInputUnixNano.Store(nowUnix)
@@ -1012,6 +1025,7 @@ func (r *runnerRuntime) pollLoop() {
 }
 
 func (r *runnerRuntime) pollOnce() {
+	r.refreshPromptSubmission()
 	now := time.Now().UTC()
 	// One tick: fence verify + lease renew, lease-gated heartbeat (self-healing
 	// if a sweep removed the row since the last tick), the 10-minute-throttled
@@ -1184,8 +1198,10 @@ func (r *runnerRuntime) injectLoop() {
 		case <-r.stopCh:
 			return
 		case a := <-r.wakeCh:
-			if r.waitForInjectionWindow(a) {
-				r.injectIfPending(a)
+			for r.waitForInjectionWindow(a) {
+				if r.injectIfPending(a) {
+					break
+				}
 			}
 		}
 	}
@@ -1211,22 +1227,22 @@ func (r *runnerRuntime) injectLoop() {
 // it is STILL the outstanding attempt. An attempt pollOnce retired while this
 // goroutine was between the wait and this point may see mail again — but that
 // mail belongs to a newer period, whose own attempt cues it.
-func (r *runnerRuntime) injectIfPending(a *wakeAttempt) {
+func (r *runnerRuntime) injectIfPending(a *wakeAttempt) bool {
 	if !r.hasPendingInboxMail() {
 		r.mu.Lock()
 		r.retireWakeLocked(a, "inbox drained before injection")
 		r.mu.Unlock()
 		_ = r.saveState()
-		return
+		return true
 	}
 	r.mu.Lock()
 	owner := r.attempt == a
 	r.mu.Unlock()
 	if !owner {
 		r.logf("agentchute serve: wake attempt %d is stale, not injecting\n", a.id)
-		return
+		return true
 	}
-	r.injectPrompt(a)
+	return r.injectPrompt(a)
 }
 
 // hasPendingInboxMail reports whether the raw inbox (parsed messages or
@@ -1288,21 +1304,13 @@ func (r *runnerRuntime) waitForInjectionWindow(a *wakeAttempt) bool {
 			return false
 		default:
 		}
-		if r.isIdle() {
-			return true
-		}
-		if !a.recue {
-			switch r.opts.InterruptPolicy {
-			case interruptAfterIdle:
-				// Keep waiting.
-			case interruptAfterGrace:
-				if time.Since(started) >= r.opts.BusyGrace {
-					_ = r.writePTY([]byte{0x03})
-					time.Sleep(300 * time.Millisecond)
-					return true
-				}
-			case interruptAlways:
-				_ = r.writePTY([]byte{0x03})
+		if r.inputSince.Load() == 0 {
+			if r.isIdle() {
+				return true
+			}
+			escalate := !a.recue && (r.opts.InterruptPolicy == interruptAlways ||
+				(r.opts.InterruptPolicy == interruptAfterGrace && time.Since(started) >= r.opts.BusyGrace))
+			if escalate && r.writeAutomatic([]byte{0x03}) != errDraftActive {
 				time.Sleep(300 * time.Millisecond)
 				return true
 			}
@@ -1338,8 +1346,11 @@ func (r *runnerRuntime) isIdle() bool {
 // attempt already queued), the state a would clear belongs to that newer
 // period — so a leaves it alone. The cue itself was still written; a
 // duplicate cue is the accepted fail-open direction, a suppressed one is not.
-func (r *runnerRuntime) injectPrompt(a *wakeAttempt) {
-	if err := r.writePTY(promptInjectionBytes(r.opts)); err != nil {
+func (r *runnerRuntime) injectPrompt(a *wakeAttempt) bool {
+	if err := r.writeAutomatic(promptInjectionBytes(r.opts)); err != nil {
+		if err == errDraftActive {
+			return false
+		} // keep this attempt waiting
 		r.logf("agentchute serve: inject prompt: %v\n", err)
 		// Complete the attempt even on failure (code review fix): enqueueWake's
 		// outstanding-attempt gate (A2) means a stuck attempt here would
@@ -1357,7 +1368,7 @@ func (r *runnerRuntime) injectPrompt(a *wakeAttempt) {
 		r.completeLocked(a)
 		r.mu.Unlock()
 		_ = r.saveState()
-		return
+		return true
 	}
 	now := time.Now().UTC()
 	r.mu.Lock()
@@ -1369,6 +1380,7 @@ func (r *runnerRuntime) injectPrompt(a *wakeAttempt) {
 	}
 	r.mu.Unlock()
 	_ = r.saveState()
+	return true
 }
 
 func promptInjectionBytes(opts runnerOptions) []byte {
@@ -1416,8 +1428,7 @@ func (r *runnerRuntime) copyInput() {
 	for {
 		n, err := os.Stdin.Read(buf)
 		if n > 0 {
-			r.lastInputUnixNano.Store(time.Now().UnixNano())
-			if werr := r.writePTY(buf[:n]); werr != nil {
+			if werr := r.forwardInput(buf[:n]); werr != nil {
 				return
 			}
 		}
@@ -1487,17 +1498,69 @@ func (r *runnerRuntime) stopLoops() {
 	})
 }
 
-func (r *runnerRuntime) writePTY(p []byte) error {
-	if r.shutdownRequested.Load() {
-		return os.ErrClosed
-	}
+var errDraftActive = errors.New("wrapper input is paused for a draft")
+
+func (r *runnerRuntime) forwardInput(p []byte) error {
 	r.ptmxMu.Lock()
 	defer r.ptmxMu.Unlock()
-	if r.ptmx == nil {
+	now := time.Now()
+	r.lastInputUnixNano.Store(now.UnixNano())
+	if r.input.submitPath != "" {
+		r.input.observe(p, now)
+		r.publishInputPause()
+	}
+	return r.writePTYLocked(p)
+}
+
+func (r *runnerRuntime) writeAutomatic(p []byte) error {
+	r.ptmxMu.Lock()
+	defer r.ptmxMu.Unlock()
+	if !r.input.pausedSince().IsZero() {
+		return errDraftActive
+	}
+	return r.writePTYLocked(p)
+}
+
+func (r *runnerRuntime) writePTYLocked(p []byte) error {
+	if r.ptmx == nil || r.shutdownRequested.Load() {
 		return os.ErrClosed
 	}
 	_, err := r.ptmx.Write(p)
 	return err
+}
+
+// Caller holds ptmxMu or is initializing the runner before its goroutines start.
+func (r *runnerRuntime) publishInputPause() {
+	if since := r.input.pausedSince(); !since.IsZero() {
+		r.inputSince.Store(since.UnixNano())
+	} else {
+		r.inputSince.Store(0)
+	}
+}
+
+func (r *runnerRuntime) refreshPromptSubmission() {
+	if r.input.submitPath == "" {
+		return
+	}
+	info, err := os.Stat(r.input.submitPath)
+	if err != nil {
+		return
+	}
+	if info.ModTime().After(emptySubmitTime) {
+		r.submitSeen.Store(true)
+	}
+	if r.inputSince.Load() == 0 || !r.ptmxMu.TryLock() {
+		return
+	} // a blocked wrapper write must not stall the lease heartbeat
+	defer r.ptmxMu.Unlock()
+	d := &r.input
+	now := time.Now()
+	d.finishLoneEscape(now)
+	delay := info.ModTime().Sub(d.lastKey)
+	if d.enter && d.sequenceAt.IsZero() && delay > 0 && delay <= submitWindow && !info.ModTime().After(now) {
+		d.since, d.enter = time.Time{}, false
+		r.publishInputPause()
+	}
 }
 
 func (r *runnerRuntime) closePTY() {
@@ -1547,6 +1610,11 @@ func (r *runnerRuntime) saveStateWithStatus(status string) error {
 		LastInjection:   r.lastInjection,
 		PendingWake:     r.pendingWake(),
 		Status:          status,
+	}
+	if ns := r.inputSince.Load(); ns != 0 && status == "active" {
+		since := time.Unix(0, ns).UTC()
+		st.DraftSince = &since
+		st.PromptSubmitSeen = r.submitSeen.Load()
 	}
 	if afterSaveStateSnapshotHook != nil {
 		afterSaveStateSnapshotHook()
