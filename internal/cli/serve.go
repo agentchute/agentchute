@@ -78,6 +78,9 @@ type runnerOptions struct {
 	VendorProvided  bool
 	Relaunch        bool
 	RelaunchSet     bool
+
+	Attention          string
+	IgnoredTypingFlags []string
 }
 
 func cmdServe(args []string) error {
@@ -86,6 +89,7 @@ func cmdServe(args []string) error {
 
 	var opts runnerOptions
 	var idleGrace, busyGrace time.Duration
+	fs.StringVar(&opts.Attention, "attention", loop.AttentionAuto, "auto|manual")
 	fs.StringVar(&opts.AgentID, "as", "", "agent id to act as (or $AGENTCHUTE_AGENT_ID)")
 	fs.StringVar(&opts.Vendor, "vendor", "", "vendor or origin (e.g., anthropic, openai, google, xai, meta)")
 	fs.StringVar(&opts.ControlRepo, "control-repo", "", "control repo path (or AGENTCHUTE_CONTROL_REPO)")
@@ -100,6 +104,9 @@ func cmdServe(args []string) error {
 	if err := fs.Parse(args); err != nil {
 		return runUsage(err)
 	}
+	if err := validateAttention(opts.Attention); err != nil {
+		return err
+	}
 	// A serve typed inside a lane does not act as that lane (opus-xhigh S7).
 	dropNestedLaneIdentity("serve")
 	fs.Visit(func(f *flag.Flag) {
@@ -108,6 +115,10 @@ func cmdServe(args []string) error {
 			opts.VendorProvided = true
 		case "relaunch":
 			opts.RelaunchSet = true
+		case "interrupt-policy", "prompt", "idle-grace", "busy-grace":
+			if opts.Attention == loop.AttentionManual {
+				opts.IgnoredTypingFlags = append(opts.IgnoredTypingFlags, "--"+f.Name)
+			}
 		}
 	})
 
@@ -246,6 +257,13 @@ func cmdServe(args []string) error {
 	return runWrapper(cfg, opts, cwd)
 }
 
+func validateAttention(value string) error {
+	if value != loop.AttentionAuto && value != loop.AttentionManual {
+		return fmt.Errorf("--attention must be auto or manual, got %q", value)
+	}
+	return nil
+}
+
 type interruptPolicyFlag interruptPolicy
 
 func (p *interruptPolicyFlag) String() string {
@@ -287,11 +305,16 @@ Usage: agentchute serve --vendor <vendor> [--as <id>] [flags] -- <wrapper> [args
 
 Launch an interactive wrapper under agentchute's PTY runner. The runner owns
 registration, last_seen heartbeat updates, the serve lease (id-uniqueness +
-fence), inbox polling, and prompt injection when mail arrives.
+fence), and inbox polling in both attention modes. Auto (the default) types
+and submits a cue when mail waits. Use manual for a session you type in.
+Manual passes through human input and never types a cue, submit key or Ctrl-C.
+The prompt, interrupt and grace flags have no effect in manual. Relaunch to
+change modes. Use ac --attention manual serve claude with the dispatcher.
 
 Flags:
   --as <id>                  agent id (or $AGENTCHUTE_AGENT_ID)
   --vendor <vendor>          vendor or origin (anthropic, openai, google, xai, meta)
+  --attention <mode>         auto (dedicated session) or manual (interactive session)
   --interval <seconds>       inbox poll interval (minimum 5; default 5)
   --interrupt-policy <mode>  after-idle|after-grace|always (default after-idle; idle is heuristic)
   --prompt <text>            prompt injected on wake (default "[agentchute] check inbox")
@@ -529,6 +552,17 @@ func newRunnerRuntime(cfg *loop.Config, opts runnerOptions, cwd string, lease *l
 	}
 }
 
+func (opts runnerOptions) printAttention() {
+	detail := "auto (the runner can type and submit a cue)"
+	if opts.Attention == loop.AttentionManual {
+		detail = "manual (no cue, submit key or Ctrl-C will be typed)"
+		if len(opts.IgnoredTypingFlags) > 0 {
+			detail += ". Ignored in manual mode: " + strings.Join(opts.IgnoredTypingFlags, ", ")
+		}
+	}
+	fmt.Fprintln(os.Stderr, "agentchute serve: attention", detail)
+}
+
 func runWrapper(cfg *loop.Config, opts runnerOptions, cwd string) error {
 	if cfg.Remote != nil {
 		// A SHARED hub lock for this lane's whole lifetime, taken BEFORE anything
@@ -575,6 +609,7 @@ func runWrapper(cfg *loop.Config, opts runnerOptions, cwd string) error {
 
 	// Lease admitted: now (and only now) probe codex for --no-daemon, with the
 	// env the child itself gets.
+	opts.printAttention()
 	childEnv := runnerChildEnv(cfg, opts, lease.Token)
 	opts.WrapperArgs = applyCodexLaunchArgs(opts.WrapperArgs, childEnv)
 	cmd := exec.Command(opts.WrapperArgs[0], opts.WrapperArgs[1:]...)
@@ -595,7 +630,7 @@ func runWrapper(cfg *loop.Config, opts runnerOptions, cwd string) error {
 		_ = ptmx.Close()
 		_ = cmd.Process.Kill()
 		<-done
-		_ = saveRunnerOfflineState(cfg, opts.AgentID, cmd.Process.Pid, time.Now().UTC())
+		_ = saveRunnerOfflineState(cfg, opts, cmd.Process.Pid, time.Now().UTC())
 		_ = loop.ReleaseLease(lease)
 		return err
 	}
@@ -605,7 +640,7 @@ func runWrapper(cfg *loop.Config, opts runnerOptions, cwd string) error {
 		_ = ptmx.Close()
 		_ = cmd.Process.Kill()
 		<-done
-		_ = saveRunnerOfflineState(cfg, opts.AgentID, cmd.Process.Pid, time.Now().UTC())
+		_ = saveRunnerOfflineState(cfg, opts, cmd.Process.Pid, time.Now().UTC())
 		_ = loop.ReleaseLease(lease)
 		return fmt.Errorf("set stdin raw mode: %w", err)
 	}
@@ -788,6 +823,7 @@ func runRemoteWrapperOnce(cfg *loop.Config, opts runnerOptions, cwd string) remo
 
 	// Lease admitted and registered: probe codex for --no-daemon with the
 	// child env (the deferred release covers a failure after this point).
+	opts.printAttention()
 	childEnv := runnerChildEnv(cfg, opts, channel.Token())
 	opts.WrapperArgs = applyCodexLaunchArgs(opts.WrapperArgs, childEnv)
 	cmd := exec.Command(opts.WrapperArgs[0], opts.WrapperArgs[1:]...)
@@ -805,7 +841,7 @@ func runRemoteWrapperOnce(cfg *loop.Config, opts runnerOptions, cwd string) remo
 		_ = ptmx.Close()
 		_ = cmd.Process.Kill()
 		<-done
-		_ = saveRunnerOfflineState(cfg, opts.AgentID, cmd.Process.Pid, time.Now().UTC())
+		_ = saveRunnerOfflineState(cfg, opts, cmd.Process.Pid, time.Now().UTC())
 		return remoteRunResult{err: fmt.Errorf("set stdin raw mode: %w", err), started: true}
 	}
 	diag := newRunnerDiagnostics(cfg, opts.AgentID)
@@ -1159,7 +1195,7 @@ func (r *runnerRuntime) dropWake() {
 // recue=false can never be overwritten by a later recue=true (nothing gets
 // queued at all while an attempt is outstanding).
 func (r *runnerRuntime) enqueueWake(recue bool) {
-	if r.shutdownRequested.Load() {
+	if r.opts.Attention == loop.AttentionManual || r.shutdownRequested.Load() {
 		return
 	}
 	r.mu.Lock()
@@ -1297,12 +1333,12 @@ func (r *runnerRuntime) waitForInjectionWindow(a *wakeAttempt) bool {
 				// Keep waiting.
 			case interruptAfterGrace:
 				if time.Since(started) >= r.opts.BusyGrace {
-					_ = r.writePTY([]byte{0x03})
+					_ = r.writeAutomatic([]byte{0x03})
 					time.Sleep(300 * time.Millisecond)
 					return true
 				}
 			case interruptAlways:
-				_ = r.writePTY([]byte{0x03})
+				_ = r.writeAutomatic([]byte{0x03})
 				time.Sleep(300 * time.Millisecond)
 				return true
 			}
@@ -1339,7 +1375,7 @@ func (r *runnerRuntime) isIdle() bool {
 // period — so a leaves it alone. The cue itself was still written; a
 // duplicate cue is the accepted fail-open direction, a suppressed one is not.
 func (r *runnerRuntime) injectPrompt(a *wakeAttempt) {
-	if err := r.writePTY(promptInjectionBytes(r.opts)); err != nil {
+	if err := r.writeAutomatic(promptInjectionBytes(r.opts)); err != nil {
 		r.logf("agentchute serve: inject prompt: %v\n", err)
 		// Complete the attempt even on failure (code review fix): enqueueWake's
 		// outstanding-attempt gate (A2) means a stuck attempt here would
@@ -1487,6 +1523,15 @@ func (r *runnerRuntime) stopLoops() {
 	})
 }
 
+// Human input goes directly to writePTY. All runner-generated terminal input
+// goes through this gate, even if a caller bypasses wake scheduling.
+func (r *runnerRuntime) writeAutomatic(p []byte) error {
+	if r.opts.Attention == loop.AttentionManual {
+		return errors.New("automatic input disabled by --attention manual")
+	}
+	return r.writePTY(p)
+}
+
 func (r *runnerRuntime) writePTY(p []byte) error {
 	if r.shutdownRequested.Load() {
 		return os.ErrClosed
@@ -1535,6 +1580,7 @@ func (r *runnerRuntime) saveStateWithStatus(status string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	st := loop.RunnerState{
+		Attention:       r.opts.Attention,
 		AgentID:         r.opts.AgentID,
 		Host:            localHostname(),
 		RunnerPID:       os.Getpid(),
@@ -1554,9 +1600,10 @@ func (r *runnerRuntime) saveStateWithStatus(status string) error {
 	return loop.SaveRunnerState(r.cfg, st)
 }
 
-func saveRunnerOfflineState(cfg *loop.Config, agentID string, childPID int, now time.Time) error {
+func saveRunnerOfflineState(cfg *loop.Config, opts runnerOptions, childPID int, now time.Time) error {
 	return loop.SaveRunnerState(cfg, loop.RunnerState{
-		AgentID:   agentID,
+		AgentID:   opts.AgentID,
+		Attention: opts.Attention,
 		Host:      localHostname(),
 		RunnerPID: os.Getpid(),
 		ChildPID:  childPID,

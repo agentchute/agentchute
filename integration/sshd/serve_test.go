@@ -502,3 +502,42 @@ func waitClaimTicks(t *testing.T, cfg *loop.Config, id string, ticks int, timeou
 	}
 	t.Fatalf("observed %d of %d poll ticks for %s within %s", seen, ticks, id, timeout)
 }
+
+func TestSSHDManualAttentionDispatcher(t *testing.T) {
+	h := newSSHDHarness(t)
+	checkout, id := joinNamedCodex(t, h)
+	// A real dispatcher launch into a joined checkout, with a byte recorder
+	// in place of the interactive host. The terminal is raw, including Ctrl-C.
+	const script = "#!/bin/sh\nset -eu\nstty raw -echo\nexec cat > manual-input\n"
+	if err := os.WriteFile(filepath.Join(h.clientBin, "claude"), []byte(script), 0700); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(h.binary, "dispatch", "--as", id, "--attention", "manual", "--interrupt-policy", "always", "serve", "claude")
+	cmd.Dir, cmd.Env = checkout, h.commandEnv()
+	serve := startServeCommand(t, cmd)
+	defer serve.stop()
+	received := filepath.Join(checkout, "manual-input")
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if _, err := os.Stat(received); err == nil {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if _, err := os.Stat(received); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.State().Deliver("sshd-fixture-peer", id, "remote manual delivery"); err != nil {
+		t.Fatal(err)
+	}
+	waitClaimTicks(t, h.cfg, id, 2, 3*serveTickInterval)
+	for _, command := range []string{"status", "doctor"} {
+		out, stderr, err := h.runCLI(checkout, command, "--as", id)
+		if err != nil || !strings.Contains(out, "attention manual") || !strings.Contains(out, "no cue will be typed") || !strings.Contains(out, "agentchute check --as "+id) || !strings.Contains(out, "oldest waiting delivery") {
+			t.Fatalf("%s: %v\n%s\n%s", command, err, out, stderr)
+		}
+	}
+	if got, err := os.ReadFile(received); err != nil || len(got) != 0 {
+		t.Fatalf("remote PTY received %q, %v", got, err)
+	}
+}

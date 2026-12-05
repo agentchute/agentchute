@@ -162,6 +162,11 @@ func cmdDoctor(args []string) error {
 	} else {
 		report = runDoctorChecks(cfg, agentID, opts)
 	}
+	if report.Agent != "" {
+		if detail := runnerAttention(cfg, report.Agent); detail != "" {
+			report.Checks = append(report.Checks, doctorCheck{Name: "runner_attention", Severity: severityOK, Message: detail})
+		}
+	}
 	if warning := doctorControlRepoEnvWarning(cwd); warning != "" {
 		report.Checks = append(report.Checks, doctorCheck{Name: "hub_control_repo_env", Severity: severityWarn, Message: warning})
 		report.Warnings++
