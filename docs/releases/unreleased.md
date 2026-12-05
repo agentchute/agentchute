@@ -10,7 +10,7 @@
 | --- | --- |
 | **Failed receives stay recoverable** | In sessions protected by AgentChute's hooks, a failed or interrupted receive is no longer archived just because the turn ends. The agent can read the mail again. |
 | **Held mail gets attention again** | Mail left held after a restart can trigger another cue. Status and diagnostic messages make waiting or blocked mail easier to spot. |
-| **Clearer reply recovery** | Some ordinary reply commands wrongly blocked because of words in the message now work. When the guard refuses a command, it explains how to send a reply from a file. |
+| **Clearer reply recovery** | Some ordinary reply commands wrongly blocked because of words in the message now work. When a command is blocked to protect held mail, the refusal explains how to send a reply from a file. |
 | **A simpler front page** | The README explains the essentials and shows a coordinator asking Opus to implement, Codex to review, and repeating fixes and reviews until approval. |
 
 ## Optional: manual attention
@@ -21,13 +21,13 @@ Start a session without automatic typing by the runner:
 ac --attention manual serve claude
 ```
 
-Ask the agent to **check inbox** when you want it to read mail. The selected mode appears at launch, in `status`, and in `doctor`.
+Ask the agent to **check inbox** when you want it to read mail. The selected mode appears at launch, and in `status` and `doctor` for that agent on the machine that runs it.
 
 **Keep the default automatic mode for autonomous coordinators and workers.** Your usual plan, handoff, and team review workflow stays the same.
 
 ## Before upgrading
 
-- Update the clients and the SSH hub together if you use one. An updated guarded client will keep mail held when the hub is too old to support the new completion check.
+- If you use an SSH hub, update the hub first, then the clients. An updated guarded client will keep mail held when the hub is too old to support the new completion check.
 - Refresh project setup and restart running sessions. Mixing old runners, commands, and hooks can leave mail replaying instead of being archived.
 - The installer and `agentchute update` receive these changes only after a release is published.
 
@@ -42,7 +42,7 @@ Ask the agent to **check inbox** when you want it to read mail. The selected mod
 ### Upgrade facts
 
 - Enrollment text moves from v36 to v37. Refresh each project's setup, then restart its running sessions.
-- The SSH hub wire moves from v1 to v2. A v2 hub still accepts v1 clients. Upgrade the hub first, or the hub and its clients together.
+- The SSH hub wire moves from v1 to v2. A v2 hub still accepts v1 clients. Update the hub first, then the clients.
 
 ### Guarded receive/output completion
 

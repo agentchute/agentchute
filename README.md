@@ -37,9 +37,14 @@ curl -fsSL https://raw.githubusercontent.com/agentchute/agentchute/main/install.
 Review and approve the installer's setup plan. It adds the command-line tool and project instructions for your agents. Open three new terminals in the same project folder: two for Claude Code and one for Codex. Run one command in each:
 
 ```sh
-ac --as coordinator serve claude       # terminal 1: coordinator
-ac --as opus serve claude --model opus # terminal 2: implementation
-ac serve codex                        # terminal 3: review
+# terminal 1: coordinator
+ac --as coordinator serve claude
+
+# terminal 2: implementation
+ac --as opus serve claude --model opus
+
+# terminal 3: review
+ac serve codex
 ```
 
 Give the coordinator the example request above. Check your setup with `agentchute doctor`.
@@ -50,7 +55,7 @@ Give the coordinator the example request above. Check your setup with `agentchut
 
 AgentChute does not manage your terminal workspace, choose models, or plan the work.
 
-Automatic mail checks depend on which agent you use.
+Automatic mail checks work with every supported agent. Extra mail notices depend on which agent you use.
 
 Use agents and machines you trust. See the [security notes](SECURITY.md).
 
