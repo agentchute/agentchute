@@ -192,6 +192,23 @@ func TestGuardDenyListMatchingTable(t *testing.T) {
 			{"gh release", "gh release create v1.5.1", false},
 			{"ssh", "ssh host", false},
 			{"scp", "scp a b:/c", false},
+			// Round 7 worker reports (bodies abridged). Quoted report text is
+			// data; a second shell command after the closing quote is not.
+			{"worker test report", `Bash bin/agentchute send --from impl --to coord --reply-to r1 --body "REPORT A+B: test_f1_combining_marks_and_curly_quotes_separate_words. Test run tail: Ran 39 tests in 0.630s, OK."`, false},
+			{"worker usage review", `Bash bin/agentchute send --from impl --to coord --reply-to r1 --body "REPORT part c, review of the usage doc. Combining marks, curly apostrophes, underscores, hyphens and spaces separate words."`, false},
+			{"reply discusses curl", `Bash ./bin/agentchute send --from impl --to coord --reply-to r1 --body "The example uses curl to download the file."`, false},
+			{"separate file reply", `Bash bin/agentchute send --from impl --to coord --reply-to r1 --body-file reply.md`, false},
+			{"other executable path", `Bash other/agentchute send --to coord --body "curly quotes"`, true},
+			{"worker report then ack", `Bash bin/agentchute send --from impl --to coord --reply-to r1 --body "Ran 30 tests in 0.618s. OK"; bin/agentchute ack`, true},
+			{"bare report then ack", `Bash agentchute send --from impl --to coord --reply-to r1 --body "Ran 30 tests in 0.618s. OK"; agentchute ack`, true},
+			{"worker review then echo", `Bash bin/agentchute send --from impl --to coord --reply-to r1 --body "No other discrepancies." && echo sent`, true},
+			{"bare review then echo", `Bash agentchute send --from impl --to coord --reply-to r1 --body "No other discrepancies." && echo sent`, true},
+			{"path ack", "Bash bin/agentchute ack", true},
+			{"path turn-end", "Bash bin/agentchute turn-end", true},
+			{"path update", "Bash bin/agentchute update", true},
+			{"path setup", "Bash bin/agentchute setup", true},
+			{"path send piped", "Bash bin/agentchute send --to coord --body done | cat", true},
+			{"path send with substitution", `Bash bin/agentchute send --to coord --body "$(printf done)"`, true},
 			// Kept: curl/wget can move an arbitrary payload off the command
 			// line and reach turn-end/rm -rf/hook-config rewrites with no
 			// denied token of their own.
@@ -392,24 +409,16 @@ func TestGuardMutatedDenyListStillDeniesAgentchuteSubcommands(t *testing.T) {
 	})
 }
 
-// TestGuardDenyReasonNamesSection15 is the guard-latch-livelock fix's
-// wording lock (brief test case 6): the deny reason must name the correct
-// section (§15, not the old §9) and the causal-integrity framing
-// ("turn-end"), and must no longer claim to guard general "scope-expanding"
-// actions — that claim became false the moment push/tag/release left the
-// deny list.
-func TestGuardDenyReasonNamesSection15(t *testing.T) {
-	if !strings.Contains(guardDenyReason, "§15") {
-		t.Errorf("guardDenyReason = %q, want it to name §15", guardDenyReason)
+func TestGuardDenyReasonExplainsHowToReply(t *testing.T) {
+	for _, want := range []string{"§15", "claimed mail", "write the message to a file", "agentchute send", "--body-file", "one separate command"} {
+		if !strings.Contains(guardDenyReason, want) {
+			t.Errorf("missing %q in %q", want, guardDenyReason)
+		}
 	}
-	if !strings.Contains(guardDenyReason, "turn-end") {
-		t.Errorf("guardDenyReason = %q, want it to name turn-end", guardDenyReason)
-	}
-	if strings.Contains(guardDenyReason, "§9") {
-		t.Errorf("guardDenyReason = %q, must not still claim §9", guardDenyReason)
-	}
-	if strings.Contains(guardDenyReason, "scope-expanding") {
-		t.Errorf("guardDenyReason = %q, must not claim general scope-expanding coverage (no longer true)", guardDenyReason)
+	for _, unwanted := range []string{"§9", "scope-expanding", "turn-end", "end the turn", "acknowledge", "agentchute ack", "remove the guard", "clear the guard"} {
+		if strings.Contains(guardDenyReason, unwanted) {
+			t.Errorf("unexpected %q in %q", unwanted, guardDenyReason)
+		}
 	}
 }
 

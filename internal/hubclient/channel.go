@@ -136,7 +136,7 @@ func (c *Channel) Tick(op.TickReq) (op.TickResp, error) {
 		_ = c.Close()
 		return op.TickResp{}, err
 	}
-	return op.TickResp{Pending: resp.Pending, Skipped: resp.Skipped, Swept: resp.Swept, Warnings: resp.Warnings}, nil
+	return op.TickResp{Pending: resp.Pending, Skipped: resp.Skipped, Swept: resp.Swept, Warnings: resp.Warnings, Held: resp.Held}, nil
 }
 
 func (c *Channel) ReleaseLease() error {

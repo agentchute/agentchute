@@ -15,6 +15,63 @@ import (
 
 // ---------------------------------------------------------------- gate + ack
 
+func TestConditionalAckUsesItsArchiveListing(t *testing.T) {
+	for _, sequence := range []string{"added before listing", "added after listing", "equal count replacement"} {
+		t.Run(sequence, func(t *testing.T) {
+			cfg := newPool(t)
+			enroll(t, cfg, "alice")
+			enroll(t, cfg, "bob")
+			actor := Context{ActorID: "bob"}
+			claim := func(body string) string {
+				deliver(t, cfg, "alice", "bob", body)
+				var name string
+				_, err := Claim(cfg, actor, ClaimReq{}, func(ev Event) error {
+					if ev.Message != nil && !ev.Message.Redelivered {
+						name = ev.Message.Filename
+					}
+					return nil
+				})
+				if err != nil || name == "" {
+					t.Fatalf("claim: %v, name %q", err, name)
+				}
+				return name
+			}
+			first := claim("A")
+			digest := loop.ReceiveSetOf([]string{first}).Digest
+			req := AckReq{ServeToken: "session", ReceiveDigest: &digest}
+			if sequence == "equal count replacement" {
+				if _, err := Ack(cfg, actor, req, func(Event) error { return nil }); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var second string
+			if sequence == "added after listing" {
+				req.beforeMutation = func() { second = claim("B") }
+			} else {
+				second = claim("B")
+			}
+			var committed []string
+			sum, err := Ack(cfg, actor, req, func(ev Event) error {
+				committed = append(committed, ev.Ack.Filename)
+				return nil
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if sequence == "added after listing" {
+				if len(committed) != 1 || committed[0] != first || sum.ReceiveMismatch {
+					t.Fatalf("committed %v, summary %+v", committed, sum)
+				}
+			} else if len(committed) != 0 || !sum.ReceiveMismatch {
+				t.Fatalf("committed %v, summary %+v", committed, sum)
+			}
+			if _, err := os.Stat(filepath.Join(cfg.AgentClaimedDir("bob"), second)); err != nil {
+				t.Fatalf("B must remain held: %v", err)
+			}
+		})
+	}
+}
+
 func TestGateBlocksOnUnreadMailAndClearsAfterAck(t *testing.T) {
 	cfg := newPool(t)
 	enroll(t, cfg, "claude-code")

@@ -2,6 +2,7 @@ package hubclient
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -246,7 +247,17 @@ func (s *OneShot) Check(req op.ClaimReq, emit func(op.Event) error) (op.ClaimSum
 
 func (s *OneShot) Ack(req op.AckReq, emit func(op.Event) error) (op.AckSummary, error) {
 	token := req.ServeToken
-	raw, _, err := s.do(hubwire.Ack{RequestBase: hubwire.RequestBase{T: "ack", ID: s.nextID}, ServeToken: &token}, nil, emit, false, "ack-ok")
+	frame := hubwire.Ack{RequestBase: hubwire.RequestBase{T: "ack", ID: s.nextID}, ServeToken: &token}
+	if req.ReceiveDigest != nil {
+		if s.hello.V != 2 {
+			return op.AckSummary{}, &Error{Code: hubwire.CodeVersion, Msg: "guarded acknowledgment requires hub wire v2 on this connection; upgrade the hub"}
+		}
+		if !loop.ValidReceiveDigest(*req.ReceiveDigest) || token == "" {
+			return op.AckSummary{}, fmt.Errorf("invalid receive/output completion condition or session")
+		}
+		frame.ReceiveDigest, _ = json.Marshal(*req.ReceiveDigest)
+	}
+	raw, _, err := s.do(frame, nil, emit, false, "ack-ok")
 	if err != nil {
 		return op.AckSummary{}, err
 	}
@@ -254,7 +265,7 @@ func (s *OneShot) Ack(req op.AckReq, emit func(op.Event) error) (op.AckSummary, 
 	if err := raw.Decode(&resp); err != nil {
 		return op.AckSummary{}, err
 	}
-	return op.AckSummary{Acked: resp.Acked, GateClear: resp.GateClear, BlockReasons: resp.BlockReasons}, nil
+	return op.AckSummary{Acked: resp.Acked, GateClear: resp.GateClear, BlockReasons: resp.BlockReasons, ReceiveMismatch: resp.ReceiveMismatch}, nil
 }
 
 func (s *OneShot) Register(req op.RegisterReq) (op.RegisterResp, error) {
@@ -311,7 +322,7 @@ func (s *OneShot) Pending(req op.PendingReq, emit func(op.Event) error) (op.Pend
 	if err := raw.Decode(&resp); err != nil {
 		return op.PendingSummary{}, err
 	}
-	return op.PendingSummary{Unread: resp.Unread, Owed: resp.Owed, Malformed: resp.Malformed, NeedsBoot: resp.NeedsBoot}, nil
+	return op.PendingSummary{Unread: resp.Unread, Held: resp.Held, Owed: resp.Owed, Malformed: resp.Malformed, NeedsBoot: resp.NeedsBoot}, nil
 }
 
 func (s *OneShot) CleanOwed(req op.CleanOwedReq) (op.CleanOwedResp, error) {

@@ -58,7 +58,7 @@ import (
 
 // guardDenyReason is the fixed decision text emitted on every deny,
 // regardless of which deny-list entry matched.
-const guardDenyReason = "claimed mail is not yet committed; commands that could destroy it or disable the end-of-turn handler are denied until turn-end runs (agentchute §15 guard)"
+const guardDenyReason = "This command is blocked to protect claimed mail (agentchute §15 guard). To reply now, write the message to a file, then run `agentchute send --to <peer> --reply-to <ref> --body-file <path>` as one separate command."
 
 // guardPipelineDenySubstrings are matched case-insensitively against the
 // tool's command text (tool_name + tool_input's string fields, joined).
@@ -668,9 +668,9 @@ func guardStripToolName(lower string) string {
 	return ""
 }
 
-// guardDirectSendInvocation recognizes only the literal send binaries this
-// repo teaches, optionally preceded by the tool-name text parseGuardToolUse
-// adds. It returns candidate=true for a send prefix even when later shell
+// guardDirectSendInvocation recognizes the bare CLI and dispatcher and the
+// checkout's bin/agentchute spelling, optionally preceded by the tool name.
+// It returns candidate=true for a send prefix even when later shell
 // syntax is unsafe, so a compound send is denied rather than falling through
 // to the best-effort substring list.
 func guardDirectSendInvocation(toolCmd string) (candidate, inert bool) {
@@ -687,8 +687,13 @@ func guardDirectSendInvocation(toolCmd string) (candidate, inert bool) {
 	}
 
 	words, inert := guardInertShellWords(cmd)
-	candidate = len(words) >= 2 && (words[0] == "agentchute" || words[0] == "ac") && words[1] == "send"
-	return candidate, inert
+	if len(words) >= 2 && words[1] == "send" {
+		switch words[0] {
+		case "agentchute", "ac", "bin/agentchute", "./bin/agentchute":
+			return true, inert
+		}
+	}
+	return false, inert
 }
 
 // guardInertShellWords tokenizes the small shell subset needed to recognize a

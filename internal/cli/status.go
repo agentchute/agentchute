@@ -77,6 +77,16 @@ func cmdStatus(args []string) error {
 	} else {
 		printStatus(os.Stdout, cfg, registrationsOf(resp.Agents), now)
 	}
+	for _, row := range resp.Agents {
+		if attention := runnerAttention(cfg, row.AgentID); attention != "" {
+			fmt.Fprintf(os.Stdout, "%s: %s\n", row.AgentID, attention)
+		} else if row.Status == "lease-held" {
+			fmt.Fprintf(os.Stdout, "%s: attention unavailable here (check on the runner host)\n", row.AgentID)
+		}
+		if details := mailboxDetails(cfg, row.AgentID, row.Mailbox, resp.Now); details != "" {
+			fmt.Fprintf(os.Stdout, "%s: %s\n", row.AgentID, details)
+		}
+	}
 	return nil
 }
 
@@ -302,4 +312,69 @@ func protocolVersionWarning(reg *loop.Registration) string {
 		return ""
 	}
 	return fmt.Sprintf("%s reports protocol %s; expected %s — update and restart every lane before resuming sends", reg.AgentID, protocolVersionLabel(reg.ProtocolVersion), protocolVersionLabel(loop.CurrentProtocolVersion))
+}
+
+// Remote runners keep runner.json on the client that owns the PTY.
+func runnerAttention(cfg *loop.Config, id string) string {
+	st, err := loop.LoadRunnerState(cfg, id)
+	if err != nil || st.Status != "active" {
+		return ""
+	}
+	if cfg.Remote == nil {
+		claim, err := loop.ReadServeClaim(cfg, id)
+		if err != nil || claim.Host != st.Host || claim.PID != st.RunnerPID || claim.StartedAt.After(st.StartedAt) {
+			return ""
+		}
+		// A pid on another host cannot be checked here, so use the lease's
+		// own freshness rule there. On this host, the pid check below decides.
+		if st.Host != localHostname() && loop.ClaimIsStale(claim, time.Now().UTC()) {
+			return ""
+		}
+	}
+	if st.Host == localHostname() && !processAlive(st.RunnerPID) {
+		return ""
+	}
+	switch st.Attention {
+	case loop.AttentionAuto:
+		return "attention auto"
+	case loop.AttentionManual:
+		return "attention manual (no cue will be typed). Read mail with agentchute check --as " + id
+	default:
+		return ""
+	}
+}
+
+func mailboxDetails(cfg *loop.Config, id string, obs *op.MailboxObservation, now time.Time) string {
+	if obs == nil {
+		return ""
+	}
+	confirmed, parked := obs.Confirmed, obs.Parked
+	if cfg.Remote != nil {
+		if st, err := loop.LoadRunnerState(cfg, id); err == nil && st.Status == "active" {
+			parked = st.PendingWake
+			if st.Held != nil && obs.Held != nil && *st.Held == *obs.Held {
+				confirmed = !st.HeldUnconfirmed
+			}
+		}
+	}
+	var details []string
+	if obs.OldestWaiting != nil && (obs.RawWaiting || !confirmed) {
+		details = append(details, "oldest waiting delivery "+humanAge(now.Sub(*obs.OldestWaiting)))
+	}
+	if obs.Held != nil {
+		text := fmt.Sprintf("%d held", obs.Held.Count)
+		if confirmed {
+			text += " with receive/output completion"
+		} else {
+			text += " without confirmed receive/output completion here"
+		}
+		details = append(details, text)
+	}
+	if parked {
+		details = append(details, "cue parked at last runner observation")
+	}
+	if obs.Obstruction != "" {
+		details = append(details, "held-mail obstruction "+loop.OneLine(obs.Obstruction, loop.MaxPeerErrorRunes))
+	}
+	return strings.Join(details, ", ")
 }

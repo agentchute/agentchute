@@ -2,12 +2,14 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"strings"
 
+	"github.com/agentchute/agentchute/internal/hubclient"
 	"github.com/agentchute/agentchute/internal/loop"
 	"github.com/agentchute/agentchute/internal/op"
 )
@@ -17,16 +19,9 @@ import (
 // yet commit. Archiving is the single commit point; a crash before ack leaves the
 // residue in .claimed so the next `check` RE-DELIVERS it (at-least-once).
 //
-// UNCONDITIONAL COMMIT (v0.10.1, replaces the old CLEAR-THEN-COMMIT contract):
-// ack ALWAYS archives .claimed, regardless of finish-gate status. Archiving is
-// the caller's OWN state (mail it already claimed and acted on); it is not pool
-// hygiene, and gating it on the finish gate meant an UNRELATED blocker — e.g. a
-// third party dropping a new malformed/unread file into this agent's inbox
-// between `check` and `ack` — delayed committing mail this agent had already
-// correctly handled. The finish gate still independently blocks `finish`: ack
-// evaluates it AFTER committing (so reported reasons reflect the post-commit
-// state) purely to REPORT whether other obligations remain, never to withhold
-// the archive.
+// Guarded commits verify receive/output completion for their session. The
+// separate finish gate reports outstanding work after the commit, so a new
+// incoming message does not prevent archival of a completed batch.
 //
 // EXIT CODE distinguishes the two outcomes so scripts never mistake "committed"
 // for "done" — in DEFAULT mode only: gate clear after commit => nil (exit 0).
@@ -111,7 +106,7 @@ func cmdAck(args []string) error {
 		}
 	}
 
-	// UNCONDITIONAL COMMIT (F7): archive every claimed message regardless of
+	// The commit is independent of
 	// finish-gate status — see the doc comment above cmdAck. The finish gate is
 	// evaluated by the op AFTER committing, purely to REPORT whether other
 	// obligations remain, so its reasons never stale-cite the batch just
@@ -150,7 +145,7 @@ func cmdAck(args []string) error {
 	return nil
 }
 
-// ackClaimed commits every message CLAIMED in inbox/<id>/.claimed (phase 1)
+// ackClaimed commits the eligible listing from inbox/<id>/.claimed (phase 1)
 // into the archive (phase 2, the actual commit point) through the seam, and
 // collects the per-item events for rendering. Shared by cmdAck and turn-end
 // step 1 (v2.5 plan A7/C24) so the two entry points can never diverge in what
@@ -169,20 +164,41 @@ func ackClaimed(cfg *loop.Config, agentID string) ([]ackItem, op.AckSummary, err
 	// Fenced like check: a process whose env belongs to another runner may not
 	// commit a live lane's claimed mail (op.consumeFence).
 	req := op.AckReq{ServeToken: os.Getenv("AGENTCHUTE_SERVE_TOKEN")}
+	if owner := resolveGuardSession(); owner != "" {
+		if cfg.Remote == nil {
+			if err := op.CheckReceiveOwner(cfg, agentID, owner); err != nil {
+				return nil, sum, err
+			}
+		}
+		set, readErr := loop.ReadReceiveCompletion(cfg, agentID, owner)
+		if readErr != nil {
+			return nil, sum, fmt.Errorf("%w: no usable receive/output completion for this session", errReceiveIncomplete)
+		}
+		req.ReceiveDigest = &set.Digest
+	}
 	if cfg.Remote != nil {
 		session, openErr := openRemoteOneShot(cfg, agentID)
 		if openErr != nil {
 			return nil, sum, openErr
 		}
+		defer session.Close()
 		sum, err = session.Ack(req, emit)
+		if req.ReceiveDigest != nil && hubclient.ErrorCode(err) == "E_VERSION" {
+			return nil, sum, fmt.Errorf("%w: %v", errReceiveIncomplete, err)
+		}
 	} else {
 		sum, err = op.Ack(cfg, op.Context{ActorID: agentID}, req, emit)
 	}
 	if err != nil {
 		return nil, sum, err
 	}
+	if sum.ReceiveMismatch {
+		return nil, sum, fmt.Errorf("%w: held identities differ from receive/output completion", errReceiveIncomplete)
+	}
 	return acked, sum, nil
 }
+
+var errReceiveIncomplete = errors.New("claims preserved for replay")
 
 // emitAckText prints the human-readable ack outcome: the committed items (or
 // "(nothing to ack)"), followed by any remaining finish-gate blockers.
@@ -222,5 +238,5 @@ func emitAckJSON(r ackResult) error {
 }
 
 func ackUsage(err error) error {
-	return fmt.Errorf("%w\nusage: agentchute ack [--as <agent-id>] [--vendor <v>] [--control-repo <path>] [--loop-dir <path>] [--json] [--quiet]\n  ack COMMITS messages that `check` claimed: archives inbox/<id>/.claimed residue, unconditionally.\n  Default mode: exit 0 if the finish gate is then clear; exit 2 (same sentinel as `gate --before\n  finish`) if other obligations still block finish — the commit itself already happened either way.\n  --quiet is hook mode: suppresses output AND always exits 0 once the commit succeeds, so a paired\n  `gate --before finish` hook entry remains the sole authoritative block signal.", err)
+	return fmt.Errorf("%w\nusage: agentchute ack [--as <agent-id>] [--vendor <v>] [--control-repo <path>] [--loop-dir <path>] [--json] [--quiet]\n  ack COMMITS messages that `check` claimed: guarded sessions require matching receive/output completion.\n  Default mode: exit 0 if the finish gate is then clear; exit 2 (same sentinel as `gate --before\n  finish`) if other obligations still block finish — the commit itself already happened either way.\n  --quiet is hook mode: suppresses output AND always exits 0 once the commit succeeds, so a paired\n  `gate --before finish` hook entry remains the sole authoritative block signal.", err)
 }

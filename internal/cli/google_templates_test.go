@@ -37,7 +37,7 @@ func TestGeminiBootAndPendingEmitAdditionalContext(t *testing.T) {
 	}
 
 	out, err = captureStdout(t, func() error {
-		return emitHookContextJSON("BeforeAgent", buildPendingContext(nil, nil, 0, true, "gemini-cli"))
+		return emitHookContextJSON("BeforeAgent", buildPendingContext(nil, nil, 0, nil, true, "gemini-cli"))
 	})
 	if err != nil {
 		t.Fatal(err)

@@ -87,7 +87,7 @@ func TestSSHDIdentityMismatchExecutesNoOperation(t *testing.T) {
 func TestSSHDVersionMismatchExecutesNoOperation(t *testing.T) {
 	h := newSSHDHarness(t)
 	before := snapshotPool(t, h)
-	frame := rawHello(t, h, "codex", "codex", hubwire.Protocol, 2, 2)
+	frame := rawHello(t, h, "codex", "codex", hubwire.Protocol, hubwire.Version+1, hubwire.Version+1)
 	assertWireError(t, frame, hubwire.CodeVersion)
 	after := snapshotPool(t, h)
 	if before != after {

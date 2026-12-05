@@ -51,10 +51,15 @@ func init() {
 // (unless given in --flag=value form). Bool/unknown leading flags are forwarded
 // as a single token.
 var globalValueFlags = map[string]bool{
-	"--as":           true,
-	"--vendor":       true,
-	"--control-repo": true,
-	"--loop-dir":     true,
+	"--as":               true,
+	"--attention":        true,
+	"--interrupt-policy": true,
+	"--prompt":           true,
+	"--idle-grace":       true,
+	"--busy-grace":       true,
+	"--vendor":           true,
+	"--control-repo":     true,
+	"--loop-dir":         true,
 }
 
 // dispatchKind enumerates what `ac <args>` resolves to.
@@ -127,6 +132,12 @@ func parseDispatch(args []string) (dispatchPlan, error) {
 	case "-h", "--help", "help":
 		return dispatchPlan{Kind: dispatchHelp}, nil
 	case "serve":
+		// A dispatcher outside a pool can launch the wrapper without calling cmdServe.
+		if mode, _, found := extractGlobalFlag(global, "--attention"); found {
+			if err := validateAttention(mode); err != nil {
+				return dispatchPlan{}, err
+			}
+		}
 		if len(subArgs) == 0 {
 			return dispatchPlan{}, fmt.Errorf("ac serve <wrapper> — known wrappers: %s", strings.Join(knownWrapperTokens(), ", "))
 		}
@@ -326,6 +337,6 @@ Usage:
   ac serve <wrapper> [args...]   launch a wrapper under the runner (%s)
   ac <command> [args...]         any agentchute command (%s)
 
-Global flags may precede the subcommand: ac --as <id> serve codex
+Global flags may precede the subcommand: ac --as <id> --attention manual serve codex
 `, strings.Join(knownWrapperTokens(), ", "), strings.Join(commandNamesSorted(), ", "))
 }

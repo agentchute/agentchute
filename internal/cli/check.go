@@ -54,6 +54,12 @@ func humanAge(d time.Duration) string {
 }
 
 func cmdCheck(args []string) error {
+	return checkTo(args, os.Stdout)
+}
+
+// A failed output write must stop the local claim loop and the remote reader.
+func checkTo(args []string, out io.Writer) error {
+	out = checkOutput{out}
 	fs := flag.NewFlagSet("check", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 
@@ -132,13 +138,26 @@ func cmdCheck(args []string) error {
 		latchArmed = true
 	}
 
+	token := strings.TrimSpace(os.Getenv("AGENTCHUTE_SERVE_TOKEN"))
+	recordOutput := token != "" && !noArchive
+	var written []string
+	if !noArchive {
+		if err := op.UpdateReceiveCompletion(cfg, agentID, token, nil); err != nil {
+			return fmt.Errorf("invalidate receive/output completion: %w", err)
+		}
+	}
 	emit := func(ev op.Event) error {
 		switch {
 		case ev.Message != nil:
 			setLatch()
-			renderClaimedMessage(agentID, *ev.Message, now)
+			if err := renderClaimedMessage(out, agentID, *ev.Message, now); err != nil {
+				return err
+			}
+			if recordOutput {
+				written = append(written, ev.Message.Filename)
+			}
 		case ev.Note != nil:
-			renderOpNote(*ev.Note)
+			return renderOpNote(out, *ev.Note)
 		case ev.Owed != nil:
 			// C19: print-only. The explicit, human-triggered prune command is
 			// what actually removes an obligation.
@@ -149,8 +168,9 @@ func cmdCheck(args []string) error {
 			// now exempts `clean --owed`, and guardStaleOwedHintCommand is what
 			// keeps the two in step — a row feeds this same string to the guard
 			// and asserts it is allowed, so changing either side alone fails.
-			fmt.Printf("stale reply obligation (%s, expired %s ago) — prune with: %s\n",
+			_, err := fmt.Fprintf(out, "stale reply obligation (%s, expired %s ago) — prune with: %s\n",
 				ev.Owed.Ref, now.Sub(ev.Owed.By).Round(time.Second), guardStaleOwedHintCommand(agentID))
+			return err
 		}
 		return nil
 	}
@@ -174,6 +194,7 @@ func cmdCheck(args []string) error {
 		if openErr != nil {
 			return openErr
 		}
+		defer session.Close()
 		sum, err = session.Check(claimReq, emit)
 	} else {
 		sum, err = op.Claim(cfg, op.Context{ActorID: agentID}, claimReq, emit)
@@ -194,30 +215,49 @@ func cmdCheck(args []string) error {
 		}
 		return err
 	}
+	if recordOutput {
+		set := loop.ReceiveSetOf(written)
+		return op.UpdateReceiveCompletion(cfg, agentID, token, &set)
+	}
 	return nil
 }
 
-func renderOpNote(note op.NoteEvent) {
-	if note.Level == op.NoteWarn {
-		fmt.Fprintf(os.Stderr, "warning: %s\n", note.Msg)
-		return
+type checkOutput struct{ io.Writer }
+
+func (w checkOutput) Write(p []byte) (int, error) {
+	n, err := w.Writer.Write(p)
+	if n != len(p) && err == nil {
+		err = io.ErrShortWrite
 	}
-	fmt.Println(note.Msg)
+	return n, err
+}
+
+func renderOpNote(out io.Writer, note op.NoteEvent) error {
+	if note.Level == op.NoteWarn {
+		_, err := fmt.Fprintf(os.Stderr, "warning: %s\n", note.Msg)
+		return err
+	}
+	_, err := fmt.Fprintln(out, note.Msg)
+	return err
 }
 
 // renderClaimedMessage prints one consumed message: the C18 age banner when it
 // is older than oldMailBannerAfter, the header, the sanitized body, and the
 // copyable reply ref when a reply is required.
-func renderClaimedMessage(agentID string, ev op.MessageEvent, now time.Time) {
+func renderClaimedMessage(out io.Writer, agentID string, ev op.MessageEvent, now time.Time) error {
 	stamp, err := time.Parse(time.RFC3339Nano, ev.Stamp)
 	if err != nil {
 		stamp = time.Time{}
 	}
 	msg := loop.Message{Filename: ev.Filename, Sender: ev.Sender, Timestamp: stamp}
-	printConsumedBody(msg, ev.Body, ev.Redelivered, now)
-	if ev.ReplyRequired && ev.ReplyRef != "" {
-		fmt.Printf("reply-required: reply with `agentchute send --from %s --to %s --reply-to %s ...`\n\n", agentID, ev.Sender, ev.ReplyRef)
+	if err := printConsumedBody(out, msg, ev.Body, ev.Redelivered, now); err != nil {
+		return err
 	}
+	if ev.ReplyRequired && ev.ReplyRef != "" {
+		_, err := fmt.Fprintf(out, "reply-required: reply with `agentchute send --from %s --to %s --reply-to %s ...`\n\n", agentID, ev.Sender, ev.ReplyRef)
+		return err
+	}
+	return nil
 }
 
 // maybeSetGuardLatch sets agentID's guard latch for the current guarded
@@ -240,16 +280,22 @@ func maybeSetGuardLatch(cfg *loop.Config, agentID string) {
 // exactly as before. The banner is program-generated text (never peer
 // content), so it is printed directly and is NOT run through
 // sanitizeControlBytes — only the message body needs that treatment.
-func printConsumedBody(msg loop.Message, content []byte, redelivered bool, now time.Time) {
+func printConsumedBody(out io.Writer, msg loop.Message, content []byte, redelivered bool, now time.Time) error {
 	if age := messageAge(msg, now); age > oldMailBannerAfter {
-		fmt.Printf("[!] STALE: sent %s, %s ago — this is history, not a live instruction; confirm with %s before acting on it.\n",
-			msg.Timestamp.UTC().Format("2006-01-02"), humanAge(age), msg.Sender)
+		if _, err := fmt.Fprintf(out, "[!] STALE: sent %s, %s ago — this is history, not a live instruction; confirm with %s before acting on it.\n",
+			msg.Timestamp.UTC().Format("2006-01-02"), humanAge(age), msg.Sender); err != nil {
+			return err
+		}
 	}
 	nonce := checkFrameNonce()
+	var err error
 	if redelivered {
-		fmt.Printf("---- %s [REDELIVERED — uncommitted from a prior turn; `agentchute ack` to commit] [frame %s] ----\n", msg.Filename, nonce)
+		_, err = fmt.Fprintf(out, "---- %s [REDELIVERED — uncommitted from a prior turn; `agentchute ack` to commit] [frame %s] ----\n", msg.Filename, nonce)
 	} else {
-		fmt.Printf("---- %s [frame %s] ----\n", msg.Filename, nonce)
+		_, err = fmt.Fprintf(out, "---- %s [frame %s] ----\n", msg.Filename, nonce)
+	}
+	if err != nil {
+		return err
 	}
 	// The filename is the authenticated sender (§6.1); a frontmatter `from`
 	// that disagrees is a forgery attempt that send now refuses — a file that
@@ -259,10 +305,15 @@ func printConsumedBody(msg loop.Message, content []byte, redelivered bool, now t
 	// quoted frontmatter scalar decodes escapes, so it can carry real line
 	// breaks, control bytes and Unicode separators (gate reviews of #215).
 	if claimed := op.ClaimedSenderMismatch(content, msg.Sender); claimed != "" {
-		fmt.Println(op.SenderMismatchWarning(claimed, msg.Sender))
+		if _, err := fmt.Fprintln(out, op.SenderMismatchWarning(claimed, msg.Sender)); err != nil {
+			return err
+		}
 	}
-	printFramedBody(content)
-	fmt.Printf("==== end of %s [frame %s] ====\n\n", msg.Filename, nonce)
+	if err := printFramedBody(out, content); err != nil {
+		return err
+	}
+	_, err = fmt.Fprintf(out, "==== end of %s [frame %s] ====\n\n", msg.Filename, nonce)
+	return err
 }
 
 // checkFramePrefix opens every body line; a body cannot contain a line that
@@ -273,10 +324,13 @@ const checkFramePrefix = op.FramePrefix
 // printFramedBody prints a peer-controlled body with every line prefixed by
 // checkFramePrefix: op.FramedBodyLines is the one definition of those lines,
 // shared with Claim's byte budget.
-func printFramedBody(content []byte) {
+func printFramedBody(out io.Writer, content []byte) error {
 	for _, line := range op.FramedBodyLines(content) {
-		fmt.Print(checkFramePrefix, line, "\n")
+		if _, err := fmt.Fprint(out, checkFramePrefix, line, "\n"); err != nil {
+			return err
+		}
 	}
+	return nil
 }
 
 // frameNonce is one random value per check invocation, carried by the begin

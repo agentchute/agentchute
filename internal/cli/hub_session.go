@@ -2,6 +2,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -115,6 +116,7 @@ type hubSession struct {
 	channel      *op.Channel
 	timing       hubSessionTiming
 	lastID       int64
+	version      int
 	mode         string
 	afterAcquire func()
 	now          func() time.Time
@@ -224,6 +226,7 @@ func serveHubSession(ctx context.Context, transport hubSessionTransport, opts hu
 		return nil
 	}
 	s.lastID = hello.ID
+	s.version = helloOK.V
 	if err := s.write(helloOK, nil); err != nil {
 		return err
 	}
@@ -335,11 +338,19 @@ func (s *hubSession) dispatch(raw hubwire.RawFrame) (bool, error) {
 		if err := raw.Decode(&req); err != nil {
 			return true, s.writeError(raw.ID, err)
 		}
-		sum, err := op.Ack(s.cfg, s.ctx, op.AckReq{ServeToken: derefToken(req.ServeToken), Unfenced: req.ServeToken == nil}, s.emitter(raw.ID, false))
+		ack := op.AckReq{ServeToken: derefToken(req.ServeToken), Unfenced: req.ServeToken == nil}
+		if req.ReceiveDigest != nil {
+			var digest string
+			if s.version != 2 || ack.ServeToken == "" || json.Unmarshal(req.ReceiveDigest, &digest) != nil || !loop.ValidReceiveDigest(digest) {
+				return true, s.malformed(raw.ID, "invalid receive_digest condition or session for guarded acknowledgment")
+			}
+			ack.ReceiveDigest = &digest
+		}
+		sum, err := op.Ack(s.cfg, s.ctx, ack, s.emitter(raw.ID, false))
 		if err != nil {
 			return true, s.writeError(raw.ID, err)
 		}
-		return true, s.write(hubwire.AckOK{ResponseBase: hubwire.ResponseBase{T: "ack-ok", Re: raw.ID}, Acked: sum.Acked, GateClear: sum.GateClear, BlockReasons: sum.BlockReasons}, nil)
+		return true, s.write(hubwire.AckOK{ResponseBase: hubwire.ResponseBase{T: "ack-ok", Re: raw.ID}, Acked: sum.Acked, GateClear: sum.GateClear, BlockReasons: sum.BlockReasons, ReceiveMismatch: sum.ReceiveMismatch}, nil)
 	case "register":
 		if raw.HasBody {
 			return true, s.malformed(raw.ID, "register request cannot carry a body")
@@ -400,7 +411,7 @@ func (s *hubSession) dispatch(raw hubwire.RawFrame) (bool, error) {
 		if err != nil {
 			return true, s.writeError(raw.ID, err)
 		}
-		return true, s.write(hubwire.PendingOK{ResponseBase: hubwire.ResponseBase{T: "pending-ok", Re: raw.ID}, Unread: resp.Unread, Owed: resp.Owed, Malformed: resp.Malformed, NeedsBoot: resp.NeedsBoot}, nil)
+		return true, s.write(hubwire.PendingOK{ResponseBase: hubwire.ResponseBase{T: "pending-ok", Re: raw.ID}, Unread: resp.Unread, Held: resp.Held, Owed: resp.Owed, Malformed: resp.Malformed, NeedsBoot: resp.NeedsBoot}, nil)
 	case "clean-owed":
 		if raw.HasBody {
 			return true, s.malformed(raw.ID, "clean-owed cannot carry a body")
@@ -419,7 +430,7 @@ func (s *hubSession) dispatch(raw hubwire.RawFrame) (bool, error) {
 		if err != nil {
 			return errors.Is(err, op.ErrFenced), s.writeError(raw.ID, err)
 		}
-		return false, s.write(hubwire.TickOK{ResponseBase: hubwire.ResponseBase{T: "tick-ok", Re: raw.ID}, Pending: resp.Pending, Skipped: resp.Skipped, Swept: resp.Swept, Warnings: resp.Warnings}, nil)
+		return false, s.write(hubwire.TickOK{ResponseBase: hubwire.ResponseBase{T: "tick-ok", Re: raw.ID}, Pending: resp.Pending, Skipped: resp.Skipped, Swept: resp.Swept, Warnings: resp.Warnings, Held: resp.Held}, nil)
 	case "lease-release":
 		err := s.channel.ReleaseLease()
 		if err != nil && !errors.Is(err, op.ErrFenced) {

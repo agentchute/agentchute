@@ -1,6 +1,7 @@
 package hubwire
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -11,7 +12,7 @@ import (
 
 const (
 	Protocol       = "agentchute-hub"
-	Version        = 1
+	Version        = 2
 	MinVersion     = 1
 	MaxControlLine = 64 << 10
 	MaxBody        = loop.MaxInboxMessageBytes // one cap for a body, local or over the wire
@@ -109,7 +110,9 @@ type CheckOK struct {
 
 type Ack struct {
 	RequestBase
-	ServeToken *string `json:"serve_token,omitempty"`
+	// RawMessage distinguishes an omitted condition from explicit JSON null.
+	ReceiveDigest json.RawMessage `json:"receive_digest,omitempty"`
+	ServeToken    *string         `json:"serve_token,omitempty"`
 }
 
 type AckItem struct {
@@ -120,9 +123,10 @@ type AckItem struct {
 
 type AckOK struct {
 	ResponseBase
-	Acked        int      `json:"acked"`
-	GateClear    bool     `json:"gate_clear"`
-	BlockReasons []string `json:"block_reasons,omitempty"`
+	ReceiveMismatch bool     `json:"receive_mismatch,omitempty"`
+	Acked           int      `json:"acked"`
+	GateClear       bool     `json:"gate_clear"`
+	BlockReasons    []string `json:"block_reasons,omitempty"`
 }
 
 type Register struct {
@@ -194,6 +198,7 @@ type Pending struct {
 }
 
 type PendingOK struct {
+	Held *int `json:"held,omitempty"`
 	ResponseBase
 	Unread    int  `json:"unread"`
 	Owed      int  `json:"owed"`
@@ -224,10 +229,11 @@ type Tick struct{ RequestBase }
 
 type TickOK struct {
 	ResponseBase
-	Pending  int      `json:"pending"`
-	Skipped  int      `json:"skipped"`
-	Swept    []string `json:"swept,omitempty"`
-	Warnings []string `json:"warnings"`
+	Held     *loop.ReceiveSet `json:"held,omitempty"`
+	Pending  int              `json:"pending"`
+	Skipped  int              `json:"skipped"`
+	Swept    []string         `json:"swept,omitempty"`
+	Warnings []string         `json:"warnings"`
 }
 
 type LeaseRelease struct{ RequestBase }

@@ -11,27 +11,39 @@ import (
 // ErrRunnerStateAgentMismatch means runner.json belongs to a different lane.
 var ErrRunnerStateAgentMismatch = errors.New("runner state agent_id mismatch")
 
+const (
+	AttentionAuto   = "auto"
+	AttentionManual = "manual"
+)
+
 // RunnerState is local diagnostic/recovery state for `agentchute serve`.
 // Registration last_seen remains the liveness source of truth.
 //
 // Pull-only (simple-again Gate 6c): the runner no longer owns a receive socket
 // and a registration publishes no wake target, so there is no SocketPath field.
 type RunnerState struct {
-	AgentID       string    `json:"agent_id"`
-	Host          string    `json:"host,omitempty"`
-	RunnerPID     int       `json:"runner_pid"`
-	ChildPID      int       `json:"child_pid,omitempty"`
-	StartedAt     time.Time `json:"started_at"`
-	LastPoll      time.Time `json:"last_poll,omitempty"`
-	LastInjection time.Time `json:"last_injection,omitempty"`
-	PendingWake   bool      `json:"pending_wake"`
-	Status        string    `json:"status"`
+	Attention       string      `json:"attention"`
+	AgentID         string      `json:"agent_id"`
+	Host            string      `json:"host,omitempty"`
+	RunnerPID       int         `json:"runner_pid"`
+	ChildPID        int         `json:"child_pid,omitempty"`
+	StartedAt       time.Time   `json:"started_at"`
+	LastPoll        time.Time   `json:"last_poll,omitempty"`
+	WaitingSince    time.Time   `json:"waiting_since,omitempty"`
+	Held            *ReceiveSet `json:"held,omitempty"`
+	HeldUnconfirmed bool        `json:"held_unconfirmed,omitempty"`
+	LastInjection   time.Time   `json:"last_injection,omitempty"`
+	PendingWake     bool        `json:"pending_wake"`
+	Status          string      `json:"status"`
 }
 
 // SaveRunnerState writes runner state atomically under state/<agent>/.
 func SaveRunnerState(cfg *Config, st RunnerState) error {
 	if err := ValidateAgentID(st.AgentID); err != nil {
 		return err
+	}
+	if st.Attention == "" {
+		st.Attention = AttentionAuto
 	}
 	if st.StartedAt.IsZero() {
 		st.StartedAt = time.Now().UTC()
@@ -65,6 +77,9 @@ func LoadRunnerState(cfg *Config, agentID string) (*RunnerState, error) {
 	var st RunnerState
 	if err := json.Unmarshal(data, &st); err != nil {
 		return nil, err
+	}
+	if st.Attention == "" { // runner.json written before --attention
+		st.Attention = AttentionAuto
 	}
 	if st.AgentID != agentID {
 		return &st, fmt.Errorf("runner state reports agent_id=%q, expected %q: %w", st.AgentID, agentID, ErrRunnerStateAgentMismatch)

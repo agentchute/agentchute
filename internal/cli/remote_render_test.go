@@ -18,9 +18,10 @@ import (
 
 func TestRemoteNoteProductionRendererGolden(t *testing.T) {
 	stdout, stderr, err := captureStdoutStderr(t, func() error {
-		renderOpNote(op.NoteEvent{Level: op.NoteWarn, Msg: "first warning"})
-		renderOpNote(op.NoteEvent{Level: op.NoteInfo, Msg: "then info"})
-		return nil
+		if err := renderOpNote(os.Stdout, op.NoteEvent{Level: op.NoteWarn, Msg: "first warning"}); err != nil {
+			return err
+		}
+		return renderOpNote(os.Stdout, op.NoteEvent{Level: op.NoteInfo, Msg: "then info"})
 	})
 	if err != nil {
 		t.Fatal(err)

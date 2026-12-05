@@ -1,6 +1,7 @@
 package hubclient
 
 import (
+	"io"
 	"net"
 	"testing"
 
@@ -8,6 +9,35 @@ import (
 	"github.com/agentchute/agentchute/internal/loop"
 	"github.com/agentchute/agentchute/internal/op"
 )
+
+func TestConditionalAckChecksThisConnectionBeforeSending(t *testing.T) {
+	for _, version := range []int{0, 1, 3} {
+		client, server := net.Pipe()
+		request := make(chan error, 1)
+		go func(v int) {
+			defer server.Close()
+			reader := hubwire.NewReader(server)
+			hello, err := reader.Read()
+			if err == nil {
+				err = hubwire.NewWriter(server).Write(hubwire.HelloOK{ResponseBase: hubwire.ResponseBase{T: "hello-ok", Re: hello.ID}, V: v, Agent: "bob"}, nil)
+			}
+			if err == nil {
+				_, err = reader.Read()
+			}
+			request <- err
+		}(version)
+		s, err := OpenOneShotTransport(client, &loop.RemoteConfig{}, "bob", "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		digest := loop.ReceiveSetOf([]string{"A"}).Digest
+		_, err = s.Ack(op.AckReq{ServeToken: "session", ReceiveDigest: &digest}, func(op.Event) error { return nil })
+		s.Close()
+		if ErrorCode(err) != hubwire.CodeVersion || <-request != io.EOF {
+			t.Fatalf("wire v%d: expected a version refusal without an ack frame, got %v", version, err)
+		}
+	}
+}
 
 // scriptedHub answers hello, consumes ONE request (with its body), and replies
 // with the given frame — the shape of a hub whose terminal response is wrong.

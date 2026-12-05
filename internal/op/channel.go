@@ -35,10 +35,11 @@ type TickReq struct{}
 // Pending:1 — the FAIL-OPEN direction the runner has always taken (an extra
 // spurious cue is acceptable, a suppressed real one is not).
 type TickResp struct {
-	Pending  int      `json:"pending"`
-	Skipped  int      `json:"skipped"`
-	Swept    []string `json:"swept,omitempty"`
-	Warnings []string `json:"warnings"`
+	Held     *loop.ReceiveSet `json:"held,omitempty"`
+	Pending  int              `json:"pending"`
+	Skipped  int              `json:"skipped"`
+	Swept    []string         `json:"swept,omitempty"`
+	Warnings []string         `json:"warnings"`
 }
 
 // ChannelOpts is a CONSTRUCTOR input, not a wire struct.
@@ -196,6 +197,13 @@ func (c *Channel) Tick(TickReq) (TickResp, error) {
 	}
 	resp.Pending = len(msgs)
 	resp.Skipped = len(skipped)
+	held, heldErr := loop.ListClaimedMessages(c.cfg.AgentClaimedDir(c.ctx.ActorID))
+	if heldErr != nil {
+		resp.Warnings = append(resp.Warnings, fmt.Sprintf("list held mail: %v", heldErr))
+	} else {
+		set := loop.HeldSet(held)
+		resp.Held = &set
+	}
 	return resp, nil
 }
 

@@ -154,6 +154,7 @@ func cmdBoot(args []string) error {
 	// Inbox peek — strictly side-effect free, same path `pending` uses.
 	unread := make([]pendingEntry, 0)
 	malformedCount := 0
+	var held *int
 	inheritedMail := false
 	cutoff, haveCutoff := inheritedMailCutoff(cfg, agentID)
 	if cfg.Remote != nil {
@@ -181,12 +182,14 @@ func cmdBoot(args []string) error {
 			return pendingErr
 		}
 		malformedCount = sum.Malformed
+		held = sum.Held
 	} else {
 		msgs, skipped, listErr := loop.ListInboxMessagesWithSkipped(result.InboxDir)
 		if listErr != nil {
 			return fmt.Errorf("list inbox: %w", listErr)
 		}
 		malformedCount = len(skipped)
+		held = loop.HeldCount(cfg, agentID)
 		for _, msg := range msgs {
 			if haveCutoff && msg.Timestamp.Before(cutoff) {
 				inheritedMail = true
@@ -199,6 +202,9 @@ func cmdBoot(args []string) error {
 		}
 	}
 	var notes []string
+	if held != nil && *held > 0 {
+		notes = append(notes, heldMailNote(*held, agentID))
+	}
 	if inheritedMail {
 		notes = append(notes, fmt.Sprintf("inbox contains mail from before this serve started — a previous %q may have existed", agentID))
 	}
@@ -211,6 +217,7 @@ func cmdBoot(args []string) error {
 		Vendor:         result.Reg.Vendor,
 		Refreshed:      result.Refreshed,
 		ExistingFound:  result.ExistingFound,
+		Held:           held,
 		UnreadCount:    len(unread),
 		Unread:         unread,
 		MalformedCount: malformedCount,
@@ -256,6 +263,7 @@ type bootStatus struct {
 	// "Refreshed" vs "Registered" verb choice without affecting the spec-defined
 	// JSON wire shape.
 	ExistingFound  bool           `json:"-"`
+	Held           *int           `json:"held,omitempty"`
 	UnreadCount    int            `json:"unread_count"`
 	Unread         []pendingEntry `json:"unread,omitempty"`
 	MalformedCount int            `json:"malformed_count,omitempty"`
@@ -273,7 +281,7 @@ type bootStatus struct {
 
 // emitBootText is the default human-readable output.
 func emitBootText(s bootStatus, quiet bool) {
-	if quiet && !s.Blocked && s.MalformedCount == 0 {
+	if quiet && !s.Blocked && s.MalformedCount == 0 && (s.Held == nil || *s.Held == 0) {
 		return
 	}
 	if !quiet {

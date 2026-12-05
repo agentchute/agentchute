@@ -19,7 +19,7 @@ type HandshakeOptions struct {
 
 func NegotiateHello(req Hello, opts HandshakeOptions) (HelloOK, error) {
 	if req.T != "hello" || req.Proto != Protocol {
-		return HelloOK{}, protocolError(CodeVersion, fmt.Sprintf("hub speaks %s v1; client requested %q", Protocol, req.Proto))
+		return HelloOK{}, protocolError(CodeVersion, fmt.Sprintf("hub speaks %s v%d; client requested %q", Protocol, Version, req.Proto))
 	}
 	hubMin, hubMax := opts.HubMin, opts.HubMax
 	if hubMin == 0 {

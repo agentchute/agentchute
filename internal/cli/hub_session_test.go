@@ -19,6 +19,34 @@ import (
 
 const fixturePoolID = "0123456789ab"
 
+func TestHubRejectsMalformedReceiveCondition(t *testing.T) {
+	for _, invalid := range []string{`null`, `""`, `{}`, `123`, `"bad"`} {
+		t.Run(invalid, func(t *testing.T) {
+			pool, cfg := newHubPool(t)
+			mustWriteSeqInbox(t, cfg.AgentClaimedDir("codex"), "alice", 1, []byte("held"))
+			s := startHubSession(t, pool, "codex", hubSessionTiming{}, nil, nil)
+			if err := s.writer.Write(hubwire.Hello{RequestBase: hubwire.RequestBase{T: "hello", ID: 1}, Proto: hubwire.Protocol, V: 2, MinV: 2, Agent: "codex"}, nil); err != nil {
+				t.Fatal(err)
+			}
+			if f, err := s.reader.Read(); err != nil || f.T != "hello-ok" {
+				t.Fatalf("hello: %v %v", f, err)
+			}
+			token := "session"
+			if err := s.writer.Write(hubwire.Ack{RequestBase: hubwire.RequestBase{T: "ack", ID: 2}, ServeToken: &token, ReceiveDigest: json.RawMessage(invalid)}, nil); err != nil {
+				t.Fatal(err)
+			}
+			f, err := s.reader.Read()
+			var wireErr hubwire.Error
+			if err != nil || f.T != "error" || f.Decode(&wireErr) != nil || wireErr.Code != hubwire.CodeMalformedFrame {
+				t.Fatalf("response: %v %v", f, err)
+			}
+			if countMessageFiles(t, cfg.AgentClaimedDir("codex")) != 1 {
+				t.Fatal("invalid condition archived mail")
+			}
+		})
+	}
+}
+
 type runningHubSession struct {
 	conn   net.Conn
 	reader *hubwire.Reader
@@ -449,7 +477,7 @@ func TestHubSessionStartupValidationOrderAndHandshakeFailures(t *testing.T) {
 	t.Run("version mismatch", func(t *testing.T) {
 		pool, _ := newHubPool(t)
 		s := startHubSession(t, pool, "codex", hubSessionTiming{}, nil, nil)
-		if err := s.writer.Write(hubwire.Hello{RequestBase: hubwire.RequestBase{T: "hello", ID: 1}, Proto: hubwire.Protocol, V: 2, MinV: 2, Agent: "codex"}, nil); err != nil {
+		if err := s.writer.Write(hubwire.Hello{RequestBase: hubwire.RequestBase{T: "hello", ID: 1}, Proto: hubwire.Protocol, V: hubwire.Version + 1, MinV: hubwire.Version + 1, Agent: "codex"}, nil); err != nil {
 			t.Fatal(err)
 		}
 		raw, err := s.reader.Read()
