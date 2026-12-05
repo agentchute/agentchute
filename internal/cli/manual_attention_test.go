@@ -353,3 +353,55 @@ func TestR6DeadRemoteHostRunnerModeNotShown(t *testing.T) {
 		}
 	}
 }
+
+// Runs only as the child of TestR6bLiveRunnerLongIntervalModeShown.
+func TestR6bLongIntervalServeChild(t *testing.T) {
+	root := os.Getenv("ACTEST_R6B_ROOT")
+	if root == "" {
+		return
+	}
+	marker := filepath.Join(root, "host-started")
+	err := cmdServe([]string{"--as", "bob", "--vendor", "test", "--control-repo", root, "--attention", "manual", "--interval", "15",
+		"--", "/bin/sh", "-c", "touch " + shellQuote(marker) + "; sleep 14"})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A live manual runner on THIS host, launched with --interval 15 (allowed:
+// the flag has a floor of 5 s and no ceiling). The lease is renewed only on a
+// poll tick and goes stale after 10 s, so for part of every period the claim
+// is stale while the runner is alive. The runner host must still show its mode.
+func TestR6bLiveRunnerLongIntervalModeShown(t *testing.T) {
+	t.Setenv("AGENTCHUTE_CONTROL_REPO", "")
+	t.Setenv("AGENTCHUTE_LOOP_DIR", "")
+	root := setupShortRunFixture(t)
+	cfg, err := loop.Discover(loop.DiscoverOpts{ControlRepoFlag: root, Cwd: root})
+	if err != nil {
+		t.Fatal(err)
+	}
+	child := exec.Command(os.Args[0], "-test.run=^TestR6bLongIntervalServeChild$")
+	child.Dir = root
+	child.Env = append(os.Environ(), "ACTEST_R6B_ROOT="+root)
+	if err := child.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = child.Process.Kill(); _ = child.Wait() }()
+	waitUntil(t, 5*time.Second, func() bool { return strings.Contains(runnerAttention(cfg, "bob"), "attention manual") }, "fresh claim: mode never shown")
+	// 11 s after the first tick: the runner is alive, the next tick is 4 s away.
+	time.Sleep(11 * time.Second)
+	claim, err := loop.ReadServeClaim(cfg, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st, err := loop.LoadRunnerState(cfg, "bob")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st.RunnerPID != child.Process.Pid || !processAlive(st.RunnerPID) || !loop.ClaimIsStale(claim, time.Now().UTC()) {
+		t.Fatalf("fixture: pid=%d child=%d alive=%v stale=%v", st.RunnerPID, child.Process.Pid, processAlive(st.RunnerPID), loop.ClaimIsStale(claim, time.Now().UTC()))
+	}
+	if got := runnerAttention(cfg, "bob"); !strings.Contains(got, "attention manual") {
+		t.Errorf("live runner between ticks (claim age %s): runnerAttention = %q", time.Since(claim.LastSeen).Round(time.Second), got)
+	}
+}

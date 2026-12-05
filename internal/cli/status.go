@@ -322,7 +322,12 @@ func runnerAttention(cfg *loop.Config, id string) string {
 	}
 	if cfg.Remote == nil {
 		claim, err := loop.ReadServeClaim(cfg, id)
-		if err != nil || loop.ClaimIsStale(claim, time.Now().UTC()) || claim.Host != st.Host || claim.PID != st.RunnerPID || claim.StartedAt.After(st.StartedAt) {
+		if err != nil || claim.Host != st.Host || claim.PID != st.RunnerPID || claim.StartedAt.After(st.StartedAt) {
+			return ""
+		}
+		// A pid on another host cannot be checked here, so use the lease's
+		// own freshness rule there. On this host, the pid check below decides.
+		if st.Host != localHostname() && loop.ClaimIsStale(claim, time.Now().UTC()) {
 			return ""
 		}
 	}
