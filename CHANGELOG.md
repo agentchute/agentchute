@@ -4,6 +4,20 @@ All releases of the agentchute reference CLI. The protocol spec itself ([`AGENTC
 
 The repo follows a release-squash convention: each release lands on `main` as a single squash commit, then is tagged. Intermediate tags between release squashes (e.g., feature branches) are not part of the main release history. (v0.9.0 was landed as a sequence of dual-gated PRs rather than one squash.)
 
+## Unreleased — failed receives stay held, optional manual attention, a new front page
+
+Not yet released: no version number or date until it is tagged. Enrollment text moves to v37 and the SSH hub wire to v2. See [docs/releases/unreleased.md](docs/releases/unreleased.md) for what changed, upgrade steps and known limits.
+
+- Guarded receive/output completion. A claiming `check` now records the exact message names it wrote, but only after all of its output is written (and, on a hub, the final reply arrives). In a guarded session, `turn-end` archives held mail only when it matches that record for the same serve session. A failed or interrupted receive stays held, and the next claiming `check` shows it again. A `check` whose output fails now exits with an error. Outside a guarded session, `ack` archives as before; inside one, a direct `ack` is refused and points to `turn-end`.
+- Held mail gets another cue. The runner cues when held mail is not covered by the current session's record, so mail still held after a restart is not left silent. Prompt hooks report the held count.
+- Clearer `status` and `doctor`. Both show held mail and say when it is waiting or blocked, also next to malformed files or a cut-off listing. `doctor` warns when held state is unknown, for example on a hub too old for wire v2. Recovery advice points to `check`.
+- Guard fixes. `bin/agentchute send …` and `./bin/agentchute send …` are treated like `agentchute send …`: the message text is not scanned for blocked words. Every refusal now says how to reply instead: write the message to a file and run `agentchute send … --body-file <path>` as one separate command.
+- Optional manual attention. `ac --attention manual serve <wrapper>` (the flag goes before `serve`) starts a session in which the runner never types and never wakes the agent; read mail by asking the agent to check. The default stays `auto`. The mode is printed at launch and shown by `status` and `doctor` on the runner's machine; relaunch to change it. The `ac` dispatcher also accepts `--interrupt-policy`, `--prompt`, `--idle-grace` and `--busy-grace` before `serve`.
+- New front page. The README is rewritten: what AgentChute is, one example with a coordinator and two workers, one quickstart, and its limits.
+- Enrollment text v36 → v37: it adds a short note on receive/output completion. Refresh each project's setup and restart its sessions.
+- SSH hub wire v1 → v2. Wire v2 adds a conditional `ack` and held-mail state on `tick` and `pending`. A v2 hub still accepts v1 clients. A guarded client needs v2 on its own connection, so on an older hub its mail stays held. Upgrade the hub first, or the hub and its clients together.
+- Unchanged: in automatic attention the runner still types `[agentchute] check inbox` and presses Enter once the session has been quiet for two seconds. If you pause with a half-typed line, the cue can be sent with it.
+
 ## v1.7.3 (2026-10-13) — three fixes from the first live run of v1.7.2
 
 Hotfix. No wire change, no enrollment change. See [docs/releases/v1.7.3.md](docs/releases/v1.7.3.md).
