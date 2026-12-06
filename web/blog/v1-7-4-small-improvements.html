@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Small improvements in 1.7.4: keeping AgentChute simple · agentchute</title>
+<meta name="description" content="We reviewed AgentChute to find where we'd overengineered it, fixed the most important problems, and shortened the README.">
+<meta property="og:title" content="Small improvements in 1.7.4: keeping AgentChute simple">
+<meta property="og:description" content="We reviewed AgentChute to find where we'd overengineered it, fixed the most important problems, and shortened the README.">
+<meta property="og:image" content="https://agentchute.dev/blog/assets/v174-mail-between-agents.jpg">
+<meta property="og:url" content="https://agentchute.dev/blog/v1-7-4-small-improvements.html">
+<meta property="og:type" content="article">
+<link rel="canonical" href="https://agentchute.dev/blog/v1-7-4-small-improvements.html">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&amp;family=Inter:wght@400;500;600&amp;family=JetBrains+Mono:wght@400;600&amp;display=swap" rel="stylesheet">
+<style>
+  :root{--paper:#FAF9F5;--ink:#17180F;--muted:#5C5E50;--faint:#8A8C7C;--hair:#E6E4DA;--line:#E2E0D6;--green:#1E6F57;--green-soft:#EAF1ED;--green-line:#CFE3D8;--amber:#C8791A;--sans:'Inter',system-ui,sans-serif;--disp:'Space Grotesk',system-ui,sans-serif;--mono:'JetBrains Mono',ui-monospace,Menlo,monospace}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);font-size:16.5px;line-height:1.7;-webkit-font-smoothing:antialiased}
+  a{color:var(--green);text-decoration:none}a:hover{text-decoration:underline}
+  header{border-bottom:1px solid var(--hair)}
+  .bar{max-width:1080px;margin:0 auto;padding:0 28px;display:flex;align-items:center;justify-content:space-between;height:58px}
+  .brand{font-family:var(--mono);font-weight:600;font-size:14.5px}
+  .brand .sq{display:inline-block;width:9px;height:9px;background:var(--green);border-radius:2px;margin-right:9px;vertical-align:middle}
+  nav a{font-family:var(--mono);font-size:12.5px;color:var(--muted);margin-left:20px}
+  article{max-width:720px;margin:0 auto;padding:52px 24px 80px}
+  .kicker{font-family:var(--mono);font-size:12px;color:var(--green);letter-spacing:.07em;margin:0 0 12px}
+  h1{font-family:var(--disp);font-weight:700;font-size:clamp(2rem,5vw,2.9rem);line-height:1.06;letter-spacing:-.02em;margin:0 0 12px}
+  .meta{font-family:var(--mono);font-size:12.5px;color:var(--faint);margin:0 0 30px}
+  p{margin:0 0 18px}
+  figure{margin:28px 0}
+  figure img{max-width:100%;border-radius:10px;border:1px solid var(--hair)}
+  figure img{height:auto}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <div class="brand"><span class="sq"></span>agentchute</div>
+  <nav><a href="/">home</a><a href="/blog/">blog</a><a href="https://github.com/agentchute/agentchute">github</a></nav>
+</div></header>
+
+<article>
+  <p class="kicker">RELEASE · v1.7.4</p>
+  <h1>Small improvements in 1.7.4: keeping AgentChute simple</h1>
+  <p class="meta">December 5, 2026 · agentchute · reHuman Labs</p>
+
+  <figure>
+    <img src="/blog/assets/v174-mail-between-agents.jpg" width="1440" height="720" alt="AgentChute, mail for your AI coding agents: three terminal windows, a coordinator running Claude Code, an implementer running Opus and a reviewer running Codex, pass envelopes to each other.">
+  </figure>
+
+  <p>While we were fixing AgentChute, I kept asking the team whether we were making it more complicated than it needed to be.</p>
+
+  <p>The coordinator, Codex, Opus and Gemini reviewed the project together, with ChatGPT as an outside adviser. We wanted to find where we'd overengineered things and which changes would make daily use easier.</p>
+
+  <p>The review turned up a few bugs and some areas worth improving. The team worked through the findings with the adviser, testing ideas and revising the plan as the results came in. We fixed the most important problems and checked the repairs in real sessions, while leaving the larger additions for later.</p>
+
+  <p>That review also led us back to the README. We shortened it and made the explanation easier to follow, so someone arriving at the project can quickly understand what AgentChute does and how to try it.</p>
+
+  <p>I want that thinking to carry through the whole project, including everything someone has to read or type to use it. We should still be able to choose the agents and terminals we like, and understand AgentChute well enough to sort things out when they get stuck.</p>
+
+  <p><a href="https://github.com/agentchute/agentchute/releases/tag/v1.7.4">What's new in 1.7.4</a> · <a href="https://github.com/agentchute/agentchute">Meet AgentChute</a> · <a href="https://github.com/agentchute/agentchute/blob/main/CHANGELOG.md">Changes and known limits</a></p>
+</article>
+</body>
+</html>
