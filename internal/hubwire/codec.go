@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"unicode/utf8"
 
 	"github.com/agentchute/agentchute/internal/op"
@@ -35,6 +36,16 @@ func NewReader(r io.Reader) *Reader {
 	return &Reader{r: bufio.NewReaderSize(r, MaxControlLine+1)}
 }
 
+// Retain the deadline for callers with a handshake cutoff. A partial frame
+// ending in EOF must still be classified as malformed, never as a clean EOF.
+func truncatedFrame(msg string, err error) error {
+	e := &ProtocolError{Code: CodeMalformedFrame, Msg: msg}
+	if errors.Is(err, os.ErrDeadlineExceeded) {
+		e.readDeadline = os.ErrDeadlineExceeded
+	}
+	return e
+}
+
 func (r *Reader) Read() (RawFrame, error) {
 	line, err := r.r.ReadSlice('\n')
 	if errors.Is(err, bufio.ErrBufferFull) {
@@ -52,7 +63,7 @@ func (r *Reader) Read() (RawFrame, error) {
 		// message reads as "the frame was truncated" when it actually means
 		// "the read did not end at a boundary", which is a much weaker claim.
 		// Same defect as the E_CHANNEL_LOST arm one layer up (#167, #169).
-		return RawFrame{}, protocolError(CodeMalformedFrame, "truncated control frame: "+err.Error())
+		return RawFrame{}, truncatedFrame("truncated control frame: "+err.Error(), err)
 	}
 	if len(line) > MaxControlLine {
 		return RawFrame{}, protocolError(CodeTooLarge, "control frame exceeds 64 KiB")
@@ -85,7 +96,7 @@ func (r *Reader) Read() (RawFrame, error) {
 	}
 	out.Body = make([]byte, int(*env.BodyLen))
 	if _, err := io.ReadFull(r.r, out.Body); err != nil {
-		return RawFrame{}, protocolError(CodeMalformedFrame, "truncated body trailer")
+		return RawFrame{}, truncatedFrame("truncated body trailer", err)
 	}
 	return out, nil
 }

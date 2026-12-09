@@ -73,13 +73,16 @@ var Emitters = map[string]string{
 // ProtocolError is a named session/codec failure. Operation errors keep their
 // mapping in op.CodeFor; the codec contributes only the nine codes above.
 type ProtocolError struct {
-	Code        string
-	Msg         string
-	Retriable   bool
-	ClaimedHeld bool
+	Code         string
+	Msg          string
+	Retriable    bool
+	ClaimedHeld  bool
+	readDeadline error
 }
 
 func (e *ProtocolError) Error() string { return e.Msg }
+
+func (e *ProtocolError) Unwrap() error { return e.readDeadline }
 
 func protocolError(code, msg string) error {
 	return &ProtocolError{Code: code, Msg: msg}
