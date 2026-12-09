@@ -208,42 +208,34 @@ func TestLoadOwedLedgerRejectsCorrupt(t *testing.T) {
 	}
 }
 
-func TestLoadOwedLedgerRejectsNonCanonical(t *testing.T) {
-	cfg := newOwedTestConfig(t)
-	// Valid JSON but an invalid agent_id in `to` (path-escaping defense).
-	bad := []byte(`{"owed":[{"to":"../evil","from":"alice","stamp":"20260730T182415123456Z","suffix":"9f2c04aa71de4b02b6d1c33f08e95a17","by":"2026-06-30T13:00:00Z","recorded_at":"2026-06-30T12:00:00Z"}]}`)
-	if err := atomicWriteFile(owedPath(cfg, "alice"), bad); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadOwedLedger(cfg, "alice"); err == nil {
-		t.Fatal("non-canonical to must be rejected on load")
-	}
-
-	// A retired sequence number cannot supply a delivery identity.
-	badSeq := []byte(`{"owed":[{"to":"bob","from":"alice","seq":1,"by":"2026-06-30T13:00:00Z","recorded_at":"2026-06-30T12:00:00Z"}]}`)
-	if err := atomicWriteFile(owedPath(cfg, "alice"), badSeq); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadOwedLedger(cfg, "alice"); err == nil {
-		t.Fatal("sequence-only entry must be rejected on load")
-	}
-
-	now := time.Now()
-	if err := RecordOwed(cfg, "alice", fixtureMessageID("bob", "alice", 1), now.Add(time.Hour), now); err == nil {
-		t.Fatal("overwrote legacy ledger")
-	}
-	raw, err := os.ReadFile(owedPath(cfg, "alice"))
-	if err != nil || !bytes.Equal(raw, badSeq) {
-		t.Fatalf("legacy ledger changed: %q, %v", raw, err)
-	}
-
-	// A partial timestamp identity is non-canonical.
-	partialTs := []byte(`{"owed":[{"to":"bob","from":"alice","stamp":"20260730T182415123456Z","by":"2026-06-30T13:00:00Z","recorded_at":"2026-06-30T12:00:00Z"}]}`)
-	if err := atomicWriteFile(owedPath(cfg, "alice"), partialTs); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := LoadOwedLedger(cfg, "alice"); err == nil {
-		t.Fatal("partial timestamp identity must be rejected on load")
+func TestLoadOwedLedgerRejectsMalformedEntries(t *testing.T) {
+	for _, row := range []string{
+		`{"to":"../evil","from":"alice","stamp":"20260730T182415123456Z","suffix":"9f2c04aa71de4b02b6d1c33f08e95a17"}`,
+		`{"to":"bob","from":"alice","stamp":"20260730T182415123456Z"}`,
+		`{"to":"bob","from":"alice","seq":1,"suffix":"9f2c04aa71de4b02b6d1c33f08e95a17"}`,
+		`{"to":"../bad","from":"alice","seq":1}`,
+		`{"to":"bob","from":"../bad","seq":1}`,
+		`{"to":"bob","from":"alice","seq":0}`,
+		`{"to":"bob","from":"alice","seq":-1}`,
+		`{"to":"bob","from":"alice","seq":1,"by":"bad date"}`,
+	} {
+		cfg := newOwedTestConfig(t)
+		data := []byte(`{"owed":[{"to":"bob","from":"alice","seq":2},` + row + `]}`)
+		path := owedPath(cfg, "alice")
+		if err := atomicWriteFile(path, data); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := LoadOwedLedger(cfg, "alice"); err == nil {
+			t.Errorf("loaded malformed row %s", row)
+		}
+		now := time.Now()
+		if err := RecordOwed(cfg, "alice", fixtureMessageID("bob", "alice", 1), now.Add(time.Hour), now); err == nil {
+			t.Errorf("recorded an ask beside malformed row %s", row)
+		}
+		raw, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(raw, data) {
+			t.Fatalf("ledger changed: %q, %v", raw, err)
+		}
 	}
 }
 

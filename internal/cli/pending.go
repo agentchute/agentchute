@@ -133,6 +133,8 @@ func cmdPending(args []string) error {
 					entry.Stale = true
 				}
 				entries = append(entries, entry)
+			case ev.Note != nil && ev.Note.Level == op.NoteWarn:
+				fmt.Fprintln(os.Stderr, "WARNING:", ev.Note.Msg)
 			case ev.Owed != nil:
 				owedEntries = append(owedEntries, loop.OwedEntry{To: ev.Owed.To, From: ev.Owed.From, Stamp: ev.Owed.Stamp, Suffix: ev.Owed.Suffix, By: ev.Owed.By, RecordedAt: ev.Owed.RecordedAt})
 			}
@@ -169,6 +171,9 @@ func cmdPending(args []string) error {
 		held, malformed = loop.HeldCounts(cfg, agentID)
 		malformed += len(skipped)
 		if owed, oerr := loop.LoadOwedLedger(cfg, agentID); oerr == nil {
+			if n := len(owed.Retired); n > 0 {
+				fmt.Fprintln(os.Stderr, "WARNING:", loop.RetiredOwedWarning(n))
+			}
 			owedEntries = owed.OutstandingOwed()
 		}
 		entries = make([]pendingEntry, 0, len(msgs))

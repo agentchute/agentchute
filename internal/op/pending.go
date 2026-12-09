@@ -85,6 +85,11 @@ func Pending(cfg *loop.Config, ctx Context, req PendingReq, emit func(Event) err
 	// corrupt `.owed` is not fatal here: gate/boot own blocking, so pending
 	// stays a best-effort peek and reports zero owed rather than crashing.
 	if owed, oerr := loop.LoadOwedLedger(cfg, agentID); oerr == nil {
+		if n := len(owed.Retired); n > 0 {
+			if err := emit(NewNoteEvent(NoteWarn, loop.RetiredOwedWarning(n))); err != nil {
+				return sum, err
+			}
+		}
 		for _, e := range owed.OutstandingOwed() {
 			sum.Owed++
 			if eerr := emit(NewOwedEvent(owedEventOf(e))); eerr != nil {

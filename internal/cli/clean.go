@@ -17,7 +17,7 @@ import (
 // C20; decision §4/§12.13). Handles the two human-triggered, explicit
 // destructive operations the soft-state registration redesign (the lazy
 // sweep, loop/sweep.go) deliberately does NOT do on its own: pruning an
-// asker's own expired reply obligations, and deleting an abandoned peer's
+// asker's expired and retired reply obligations, and deleting an abandoned peer's
 // mailbox. Sweep removes ONLY the registration row and NEVER touches inboxes
 // or `.claimed` residue (§1) — this command is the explicit counterpart for
 // the mail itself.
@@ -37,7 +37,7 @@ func cmdClean(args []string) error {
 	fs.StringVar(&vendor, "vendor", "", "vendor or origin (anthropic, openai, google, xai)")
 	fs.StringVar(&controlRepo, "control-repo", "", "control repo path (or $AGENTCHUTE_CONTROL_REPO)")
 	fs.StringVar(&loopDir, "loop-dir", "", "loop dir path (or $AGENTCHUTE_LOOP_DIR)")
-	fs.BoolVar(&owed, "owed", false, "prune this agent's own expired reply obligations")
+	fs.BoolVar(&owed, "owed", false, "prune this agent's expired and retired reply obligations")
 	fs.StringVar(&mailboxTarget, "mailbox", "", "delete an abandoned peer's mailbox (agent id); refuses on any live signal")
 	fs.BoolVar(&apply, "yes", false, "apply the plan (default: print what would happen and change nothing)")
 	fs.BoolVar(&jsonOut, "json", false, "structured JSON output")
@@ -106,8 +106,7 @@ type cleanOwedResult struct {
 	Applied bool     `json:"applied"`
 }
 
-// cmdCleanOwed prunes (or, without --yes, plans pruning) asker's own expired
-// `.owed` entries.
+// cmdCleanOwed prunes (or, without --yes, plans pruning) the asker's expired and retired obligations.
 //
 // Plan mode (apply=false) is a plain, LOCK-FREE read (review should-fix):
 // WithAgentLock's ensurePrivateDir side effect creates state/<id>/ even when
@@ -155,7 +154,17 @@ func emitCleanOwedText(r cleanOwedResult, apply bool) {
 	if apply {
 		verb = "pruned"
 	}
-	fmt.Printf("%s %d expired reply obligation(s) for %s:\n", verb, len(r.Pruned), r.Agent)
+	retired := 0
+	for _, ref := range r.Pruned {
+		if strings.Contains(ref, "_seq-") {
+			retired++
+		}
+	}
+	if retired > 0 {
+		fmt.Printf("%s %d expired and %d retired sequence-number reply obligation(s) for %s:\n", verb, len(r.Pruned)-retired, retired, r.Agent)
+	} else {
+		fmt.Printf("%s %d expired reply obligation(s) for %s:\n", verb, len(r.Pruned), r.Agent)
+	}
 	for _, ref := range r.Pruned {
 		fmt.Printf("  %s\n", ref)
 	}
@@ -324,13 +333,13 @@ Usage: agentchute clean --owed [--as <id>] [--yes] [--json]
        agentchute clean --mailbox <id> [--yes] [--json]
 
 Manual, human-triggered cleanup for the two things the lazy sweep
-deliberately never touches on its own: an asker's own expired reply
+deliberately never touches on its own: an asker's expired and retired reply
 obligations, and an abandoned peer's mailbox. Without --yes, prints a plan
 and changes nothing; --yes applies it, re-checking every guard immediately
 before the destructive step.
 
 Modes (exactly one):
-  --owed              prune this agent's own expired .owed entries
+  --owed              prune this agent's expired and retired .owed entries
   --mailbox <id>      delete <id>'s entire inbox tree (incl. .claimed);
                        refuses unless <id> has no registration row AND no
                        fresh serve lease

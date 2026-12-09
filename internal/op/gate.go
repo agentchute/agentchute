@@ -116,9 +116,11 @@ func evaluateGate(cfg *loop.Config, agentID string, req GateReq, now time.Time) 
 	// read-only and must never deadlock.
 	owedOutstanding, owedExpired := 0, 0
 	owedCorrupt := false
+	retired := 0
 	if owed, oerr := loop.LoadOwedLedger(cfg, agentID); oerr != nil {
 		owedCorrupt = true
 	} else {
+		retired = len(owed.Retired)
 		owedOutstanding = len(owed.OutstandingOwed())
 		owedExpired = len(owed.ExpiredOwed(now))
 	}
@@ -182,6 +184,9 @@ func evaluateGate(cfg *loop.Config, agentID string, req GateReq, now time.Time) 
 			w += fmt.Sprintf(" (%d past deadline — recipient may be dead)", status.OwedExpired)
 		}
 		status.Warnings = append(status.Warnings, w)
+	}
+	if retired > 0 {
+		status.Warnings = append(status.Warnings, loop.RetiredOwedWarning(retired))
 	}
 	if status.OwedCorrupt {
 		status.Warnings = append(status.Warnings, fmt.Sprintf("owed-reply ledger is corrupt or unreadable; inspect `state/%s/owed.json`", status.Agent))

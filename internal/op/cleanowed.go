@@ -26,8 +26,7 @@ type CleanOwedResp struct {
 	Applied bool     `json:"applied"`
 }
 
-// CleanOwed prunes (or, without Apply, plans pruning) the asker's own expired
-// `.owed` entries.
+// CleanOwed prunes (or, without Apply, plans pruning) the asker's expired and retired obligations.
 //
 // Plan mode is a plain, LOCK-FREE read: WithAgentLock's ensurePrivateDir side
 // effect creates state/<id>/ even when nothing is written, which would break
@@ -41,18 +40,7 @@ func CleanOwed(cfg *loop.Config, ctx Context, req CleanOwedReq) (CleanOwedResp, 
 	now := time.Now().UTC()
 	resp := CleanOwedResp{Agent: ctx.ActorID, Pruned: []string{}}
 
-	if !req.Apply {
-		ledger, err := loop.LoadOwedLedger(cfg, ctx.ActorID)
-		if err != nil {
-			return resp, fmt.Errorf("load owed ledger: %w", err)
-		}
-		for _, e := range ledger.ExpiredOwed(now) {
-			resp.Pruned = append(resp.Pruned, e.Key().RefString())
-		}
-		return resp, nil
-	}
-
-	err := loop.WithAgentLock(cfg, ctx.ActorID, func() error {
+	prune := func() error {
 		ledger, err := loop.LoadOwedLedger(cfg, ctx.ActorID)
 		if err != nil {
 			return fmt.Errorf("load owed ledger: %w", err)
@@ -66,7 +54,10 @@ func CleanOwed(cfg *loop.Config, ctx Context, req CleanOwedReq) (CleanOwedResp, 
 			resp.Pruned = append(resp.Pruned, e.Key().RefString())
 			expiredKeys[e.Key()] = true
 		}
-		if len(expired) == 0 {
+		for _, e := range ledger.Retired {
+			resp.Pruned = append(resp.Pruned, e.Ref)
+		}
+		if !req.Apply || len(resp.Pruned) == 0 {
 			return nil
 		}
 		kept := make([]loop.OwedEntry, 0, len(ledger.Owed))
@@ -77,8 +68,16 @@ func CleanOwed(cfg *loop.Config, ctx Context, req CleanOwedReq) (CleanOwedResp, 
 			kept = append(kept, e)
 		}
 		ledger.Owed = kept
+		ledger.Retired = nil
 		return loop.SaveOwedLedger(cfg, ctx.ActorID, ledger)
-	})
+	}
+
+	var err error
+	if req.Apply {
+		err = loop.WithAgentLock(cfg, ctx.ActorID, prune)
+	} else {
+		err = prune()
+	}
 	if err != nil {
 		return resp, err
 	}

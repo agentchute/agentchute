@@ -64,9 +64,21 @@ func (e OwedEntry) MatchesRef(key TsID) bool {
 	return e.Key().Equal(key)
 }
 
-// OwedLedger is the JSON shape of <loop>/state/<asker>/owed.json.
+// OwedLedger separates active obligations from records awaiting explicit cleanup.
 type OwedLedger struct {
-	Owed []OwedEntry `json:"owed"`
+	Owed    []OwedEntry
+	Retired []RetiredOwedEntry
+}
+
+// RetiredOwedEntry keeps the original JSON until the asker applies clean --owed.
+type RetiredOwedEntry struct {
+	Ref string
+	raw json.RawMessage
+}
+
+// RetiredOwedWarning reports sequence-only obligations to the ledger owner.
+func RetiredOwedWarning(count int) string {
+	return fmt.Sprintf("%d retired sequence-number reply obligation(s) remain in the ledger. Run agentchute clean --owed to preview removal.", count)
 }
 
 // owedPath returns the asker's `.owed` ledger path (asker-owned, under the
@@ -75,7 +87,7 @@ func owedPath(cfg *Config, asker string) string {
 	return filepath.Join(cfg.AgentStateDir(asker), "owed.json")
 }
 
-// LoadOwedLedger reads the asker's ledger. A missing file is not an error
+// LoadOwedLedger retains sequence-only records separately for cleanup. A missing file is not an error
 // (returns an empty ledger). Parse errors, oversized files, and NON-CANONICAL
 // entries are surfaced — defense-in-depth so a hand-edited/peer-corrupted state
 // file cannot reach the gate with a path-escaping or unclearable value.
@@ -94,17 +106,31 @@ func LoadOwedLedger(cfg *Config, asker string) (*OwedLedger, error) {
 	if len(data) == 0 {
 		return &OwedLedger{Owed: []OwedEntry{}}, nil
 	}
-	var ledger OwedLedger
-	if err := json.Unmarshal(data, &ledger); err != nil {
+	var file struct {
+		Owed []json.RawMessage `json:"owed"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
 		return nil, fmt.Errorf("parse owed ledger %s: %w", path, err)
 	}
-	if ledger.Owed == nil {
-		ledger.Owed = []OwedEntry{}
-	}
-	for i, e := range ledger.Owed {
-		if err := e.Key().Validate(); err != nil {
+	ledger := OwedLedger{Owed: make([]OwedEntry, 0, len(file.Owed))}
+	for i, raw := range file.Owed {
+		var row struct {
+			OwedEntry
+			Seq uint64 `json:"seq"`
+		}
+		if err := json.Unmarshal(raw, &row); err != nil {
 			return nil, fmt.Errorf("parse owed ledger %s: entry %d: %w", path, i, err)
 		}
+		if row.Seq > 0 && row.Stamp == "" && row.Suffix == "" &&
+			ValidateAgentID(row.To) == nil && row.From == asker {
+			ref := fmt.Sprintf("to-%s_from-%s_seq-%020d", row.To, row.From, row.Seq)
+			ledger.Retired = append(ledger.Retired, RetiredOwedEntry{Ref: ref, raw: raw})
+			continue
+		}
+		if err := row.Key().Validate(); err != nil {
+			return nil, fmt.Errorf("parse owed ledger %s: entry %d: %w", path, i, err)
+		}
+		ledger.Owed = append(ledger.Owed, row.OwedEntry)
 	}
 	return &ledger, nil
 }
@@ -117,10 +143,16 @@ func SaveOwedLedger(cfg *Config, asker string, ledger *OwedLedger) error {
 	if ledger == nil {
 		return fmt.Errorf("SaveOwedLedger: ledger is nil")
 	}
-	if ledger.Owed == nil {
-		ledger.Owed = []OwedEntry{}
+	rows := make([]any, 0, len(ledger.Owed)+len(ledger.Retired))
+	for _, e := range ledger.Owed {
+		rows = append(rows, e)
 	}
-	data, err := json.MarshalIndent(ledger, "", "  ")
+	for _, e := range ledger.Retired {
+		rows = append(rows, e.raw)
+	}
+	data, err := json.MarshalIndent(struct {
+		Owed []any `json:"owed"`
+	}{rows}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal owed ledger: %w", err)
 	}

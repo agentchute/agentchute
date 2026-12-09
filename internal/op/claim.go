@@ -359,6 +359,11 @@ func Claim(cfg *loop.Config, ctx Context, req ClaimReq, emit func(Event) error) 
 		}
 		return sum, nil
 	}
+	if n := len(owed.Retired); n > 0 {
+		if err := emit(NewNoteEvent(NoteWarn, loop.RetiredOwedWarning(n))); err != nil {
+			return sum, err
+		}
+	}
 	for _, e := range owed.ExpiredOwed(now) {
 		sum.OwedExpired++
 		if err := emit(NewOwedEvent(owedEventOf(e))); err != nil {
