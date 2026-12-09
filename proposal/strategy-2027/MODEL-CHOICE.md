@@ -38,6 +38,12 @@ Accepted by the installed tools on 2026-12-09 (unranked; quality is not stated h
 - **Codex (`0.174.0`):** `gpt-6-luna`, `gpt-6.2-sol`
 - **Antigravity (`1.5.26`):** `gemini-4-hydrogen-low`, `gemini-4-carbon-medium`
 
+## First evidence (2026-12-09)
+
+One job, six workers: a small Go function with every edge case written in the task, decided by a hidden 70-row test and a 200,000-input comparison with a reference, then read blind by a senior reviewer. Two cheaper models per vendor, at low and medium effort (the six names above). All six were correct. Four were accepted as written; two needed a small non-behaviour repair (a stray cache folder with unformatted code; a missing doc comment). Times ran from 9 to 127 seconds.
+
+What this supports: row 2 of the table. A fully specified job that a test decides can go to a cheaper model, checked by the test and a short senior read. What it does not show: anything about unclear jobs, design or review. The reviewer's own verdict was that the task was too easy to separate models, and no strongest-model control was run.
+
 ## Facts and limits
 
 - Start model and effort flags (`claude --model` / `--effort`, `codex -m` / `-c model_reasoning_effort=`, `agy --model` / `--effort`) were run live on 2026-12-09; the Continue lines with model/effort set have not been run and remain `HELP` only until first used.
