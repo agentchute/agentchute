@@ -4,7 +4,7 @@ All releases of the agentchute reference CLI. The protocol spec itself ([`AGENTC
 
 The repo follows a release-squash convention: each release lands on `main` as a single squash commit, then is tagged. Intermediate tags between release squashes (e.g., feature branches) are not part of the main release history. (v0.9.0 was landed as a sequence of dual-gated PRs rather than one squash.)
 
-## v1.8.0 (2026-12-09) — a one-page protocol, guides for choosing agents, native Windows and old message names removed
+## v1.8.0 (2026-12-09) — delivery and recovery rules for unattended teams, guides for choosing agents, native Windows and old message names removed
 
 A minor release because two things are removed. The page marker moves to v2 and the enrollment text moves from v37 to v38; the SSH wire (v2) and the registration protocol (v3) are unchanged. Read the upgrade steps before updating. See [docs/releases/v1.8.0.md](docs/releases/v1.8.0.md) for what changed, upgrade steps and known limits.
 
