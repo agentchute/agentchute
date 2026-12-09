@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"io"
 	"os"
@@ -55,6 +56,31 @@ func TestAwayAddressSurvivesBootAndAcceptsMail(t *testing.T) {
 	})
 }
 
+func TestAwayMarkOnFreshAddressKeepsOrdinarySendConfirmation(t *testing.T) {
+	root, _ := setupConsumeFixture(t)
+	withCwd(t, root, func() {
+		if err := cmdRegister([]string{"--as", "bob", "--mark-away"}); err != nil {
+			t.Fatal(err)
+		}
+		args := []string{"--from", "alice", "--to", "bob", "--body", "review"}
+		out, err := captureStdout(t, func() error { return cmdSend(args) })
+		if err != nil || !strings.HasPrefix(out, "Sent ") {
+			t.Fatalf("fresh marked address: %q, %v", out, err)
+		}
+		out, err = captureStdout(t, func() error { return cmdSend(append(args, "--json")) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal([]byte(out), &fields); err != nil {
+			t.Fatal(err)
+		}
+		if fields["filename"] == nil || fields["mailbox_may_be_unattended"] != nil || fields["away_last_seen"] != nil {
+			t.Fatalf("unexpected fresh send confirmation: %s", out)
+		}
+	})
+}
+
 func TestAwayRetirementKeepsMailForDeliberateReenrollment(t *testing.T) {
 	root, cfg := setupConsumeFixture(t)
 	withCwd(t, root, func() {
@@ -96,7 +122,7 @@ func TestAwayRetirementKeepsMailForDeliberateReenrollment(t *testing.T) {
 	})
 }
 
-func TestAwayRetirementFencesDelayedTurnEnd(t *testing.T) {
+func TestAwayRetirementFencesDelayedTurnEndAfterLeaseRelease(t *testing.T) {
 	root, cfg := setupConsumeFixture(t)
 	withCwd(t, root, func() {
 		if err := cmdRegister([]string{"--as", "bob", "--mark-away"}); err != nil {

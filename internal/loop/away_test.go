@@ -41,6 +41,19 @@ func TestAwayRetirementRequiresProvenAbandonment(t *testing.T) {
 	}
 	c.BootRef = "previous-boot"
 	withBootRef(t, "current-boot")
+	localHost := c.Host
+	c.Host = localHost + "-other"
+	writeClaim(t, cfg, c)
+	if err := UpdateAwayAddress(cfg, id, true); err == nil {
+		t.Fatal("retired a stale claim from another host")
+	}
+	c.Host = localHost
+	c.LastSeen = time.Now()
+	writeClaim(t, cfg, c)
+	if err := UpdateAwayAddress(cfg, id, true); err == nil {
+		t.Fatal("retired a fresh claim from a previous boot")
+	}
+	c.LastSeen = time.Now().Add(-time.Hour)
 	writeClaim(t, cfg, c)
 	if err := UpdateAwayAddress(cfg, id, true); err != nil {
 		t.Fatal(err)

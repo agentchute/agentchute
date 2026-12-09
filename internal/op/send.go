@@ -114,7 +114,7 @@ func Send(cfg *loop.Config, ctx Context, req SendReq) (SendResp, error) {
 	resp, err := sendWithDelivery(cfg, ctx, req, func(cfg *loop.Config, from, to string, content []byte, token string) (loop.TsID, bool, error) {
 		return loop.SendTsMessageObserved(cfg, from, to, content, token, &observed)
 	})
-	if resp.Committed && observed.AcceptAway {
+	if resp.Committed && observed.AcceptAway && !observed.Fresh {
 		resp.AwayLastSeen = &observed.LastSeen
 	}
 	return resp, err
