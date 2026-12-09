@@ -77,6 +77,7 @@ func (e *FileTooLargeError) Error() string {
 // gone; LastSeen + the serve claim are now the only freshness sources).
 type Registration struct {
 	AgentID         string
+	AcceptAway      bool
 	ProtocolVersion int
 	Vendor          string
 	ControlRepo     string
@@ -107,6 +108,14 @@ func ReadRegistration(path string) (*Registration, error) {
 		WorkingRepos:    fields.list("working_repos"),
 		Host:            fields.scalar("host"),
 		Body:            body,
+	}
+
+	switch fields.scalar("accept_away") {
+	case "true":
+		reg.AcceptAway = true
+	case "", "false":
+	default:
+		return nil, fmt.Errorf("%s: invalid accept_away value", path)
 	}
 
 	if lastSeen := fields.scalar("last_seen"); lastSeen != "" {
@@ -223,6 +232,7 @@ func HeartbeatRegistration(cfg *Config, template Registration, leaseToken string
 		path := cfg.AgentRegistrationPath(template.AgentID)
 		reg := template
 		if existing, err := ReadRegistration(path); err == nil {
+			reg.AcceptAway = existing.AcceptAway
 			reg.Body = existing.Body
 			reg.WorkingRepos = existing.WorkingRepos
 		} else if !os.IsNotExist(err) {
@@ -366,6 +376,9 @@ func formatRegistration(r *Registration) string {
 	var b strings.Builder
 	b.WriteString("---\n")
 	writeScalar(&b, "agent_id", r.AgentID)
+	if r.AcceptAway {
+		writeScalar(&b, "accept_away", "true")
+	}
 	if r.ProtocolVersion != 0 {
 		writeScalar(&b, "v", strconv.Itoa(r.ProtocolVersion))
 	}

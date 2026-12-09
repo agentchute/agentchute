@@ -291,10 +291,12 @@ func cmdSendWithOp(args []string, send sendOperation) error {
 	}
 	msg := loop.Message{Filename: resp.Filename, Path: filepath.Join(inboxDir, resp.Filename)}
 	result := sendResult{
-		Filename: msg.Filename,
-		Path:     msg.Path,
-		From:     fromID,
-		To:       toID,
+		MailboxMayBeUnattended: resp.AwayLastSeen != nil,
+		AwayLastSeen:           resp.AwayLastSeen,
+		Filename:               msg.Filename,
+		Path:                   msg.Path,
+		From:                   fromID,
+		To:                     toID,
 	}
 	emitted := false
 	if resp.DurabilityNote != "" {
@@ -397,14 +399,20 @@ func recipientReachabilityFromWireError(message string) (loop.RecipientReachabil
 // sendResult is the structured shape of `send`'s output (the same fields
 // drive both text and --json modes).
 type sendResult struct {
-	Filename string `json:"filename"`
-	Path     string `json:"path"`
-	From     string `json:"from"`
-	To       string `json:"to"`
+	MailboxMayBeUnattended bool       `json:"mailbox_may_be_unattended,omitempty"`
+	AwayLastSeen           *time.Time `json:"away_last_seen,omitempty"`
+	Filename               string     `json:"filename"`
+	Path                   string     `json:"path"`
+	From                   string     `json:"from"`
+	To                     string     `json:"to"`
 }
 
 func emitSendText(r sendResult) {
-	fmt.Printf("Sent %s\n", r.Filename)
+	if r.AwayLastSeen == nil {
+		fmt.Printf("Sent %s\n", r.Filename)
+	} else {
+		fmt.Printf("Accepted %s into a mailbox that may be unattended (last seen %s)\n", r.Filename, r.AwayLastSeen.UTC().Format(time.RFC3339))
+	}
 	fmt.Printf("  from:           %s\n", r.From)
 	fmt.Printf("  to:             %s\n", r.To)
 	fmt.Printf("  path:           %s\n", r.Path)

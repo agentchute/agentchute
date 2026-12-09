@@ -80,6 +80,29 @@ func TestChannelTickHeartbeatsSweepsAndCounts(t *testing.T) {
 	}
 }
 
+func TestAwayMarkSurvivesHeartbeatAndTickSweep(t *testing.T) {
+	cfg := newPool(t)
+	ch, _ := newLocalChannel(t, cfg, "runner-test")
+	t.Cleanup(func() { _ = ch.ReleaseLease() })
+	enroll(t, cfg, "away")
+	for _, id := range []string{"away", "runner-test"} {
+		if err := loop.UpdateAwayAddress(cfg, id, false); err != nil {
+			t.Fatal(err)
+		}
+	}
+	backdate(t, cfg, "away", time.Now().Add(-2*time.Hour))
+	resp, err := ch.Tick(TickReq{})
+	if err != nil || len(resp.Warnings) != 0 || len(resp.Swept) != 0 {
+		t.Fatalf("tick: %+v, %v", resp, err)
+	}
+	for _, id := range []string{"away", "runner-test"} {
+		reg, err := loop.ReadRegistration(cfg.AgentRegistrationPath(id))
+		if err != nil || !reg.AcceptAway {
+			t.Fatalf("registration %s after tick: %+v, %v", id, reg, err)
+		}
+	}
+}
+
 // The 10-minute throttle: a second tick must not re-sweep, and it must not
 // re-report the first tick's sweep either.
 func TestChannelTickThrottlesTheSweep(t *testing.T) {

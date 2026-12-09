@@ -51,6 +51,7 @@ type RegisterReq struct {
 // conversion funcs below are the single place that mapping lives, and
 // StatusAgent reuses four of these tag names verbatim.
 type RegistrationView struct {
+	AcceptAway      bool      `json:"accept_away,omitempty"`
 	AgentID         string    `json:"agent_id"`
 	ProtocolVersion int       `json:"v"`
 	Vendor          string    `json:"vendor"`
@@ -206,6 +207,12 @@ func publishRegistrationOnce(cfg *loop.Config, agentID, vendor string, req Regis
 			return fmt.Errorf("agent id %q is live elsewhere; pick a distinct name (--as %s-2?)", agentID, agentID)
 		}
 
+		if req.ServeToken != "" {
+			if err := loop.VerifyFence(cfg, agentID, req.ServeToken); err != nil {
+				return err
+			}
+		}
+
 		reg = &loop.Registration{
 			AgentID:         agentID,
 			ProtocolVersion: loop.CurrentProtocolVersion,
@@ -221,6 +228,7 @@ func publishRegistrationOnce(cfg *loop.Config, agentID, vendor string, req Regis
 				reg.WorkingRepos = existing.WorkingRepos
 			}
 			reg.Body = existing.Body
+			reg.AcceptAway = existing.AcceptAway
 		}
 
 		if req.Bio != nil {
@@ -293,6 +301,7 @@ func RegistrationViewOf(reg *loop.Registration) RegistrationView {
 		return RegistrationView{}
 	}
 	return RegistrationView{
+		AcceptAway:      reg.AcceptAway,
 		AgentID:         reg.AgentID,
 		ProtocolVersion: reg.ProtocolVersion,
 		Vendor:          reg.Vendor,
@@ -306,6 +315,7 @@ func RegistrationViewOf(reg *loop.Registration) RegistrationView {
 
 func (v RegistrationView) Registration() *loop.Registration {
 	return &loop.Registration{
+		AcceptAway:      v.AcceptAway,
 		AgentID:         v.AgentID,
 		ProtocolVersion: v.ProtocolVersion,
 		Vendor:          v.Vendor,
