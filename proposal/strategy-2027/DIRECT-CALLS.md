@@ -1,9 +1,43 @@
-# Direct-Call Recipe (from Stage 1)
+# Direct-Call Recipe
 
-Operating practice for bounded jobs, not a new AgentChute subsystem. Command labels: **RUN** = executed in Stage 1 (file:line cited); **HELP** = verified in the installed program's help today, not run by us; **DOC** = present in repo config/docs/code only, not run in Stage 1. Unverified behavior is written as `unknown`.
+Operating practice for bounded jobs, not a new AgentChute subsystem. Command labels: **RUN** = executed in Stage 1 (file:line cited); **HELP** = verified in the installed program's help today (`claude` 2.1.340, `codex` 0.174.0, `agy` 1.5.26), not run by us; **DOC** = present in repo config/docs/code only, not run in Stage 1. Unverified behavior is written as `unknown`.
 Files cited under `proposal/strategy-2027/stage1/` are the team's working records and are not on this branch, because they hold local paths and session ids.
 
-## 1. When to use direct calls vs mail
+## Recipe
+
+**When to call vs use mail** (`proposal/strategy-2027/stage1/RESULT.md:19,21,26,30,40`, `proposal/strategy-2027/stage1/REVIEW.md:31,126`):
+- **Direct call:** bounded, well-specified jobs where only gates/progress matter, minimal setup (1 session, no runners), and immediate worker-death exit notice.
+- **Mail:** workers that must outlive a coordinator restart undisturbed, live per-pane operator visibility, or long-lived peers and design rounds.
+- A direct worker can still stop with a question and get the answer via session resume; one follow-up does not require a standing mail lane.
+
+**Setup** (sets every variable used below; write your task to `"$pf"` before starting, and advance `pf`, `out`, `ev` per follow-up):
+- [DOC] `job=calls/job-1; mkdir -p "$job"; pf="$job/prompt-1.md"; out="$job/out-1.md"; ev="$job/ev-1.txt"` (pattern from `proposal/strategy-2027/stage1/call-arm/bin/call:61-63`)
+- [RUN] `for v in $(env | sed -n -E 's/^(CLAUDECODE|CLAUDE_CODE_[A-Za-z0-9_]*|AGENTCHUTE_[A-Za-z0-9_]*|REX_[A-Za-z0-9_]*)=.*/\1/p'); do unset "$v"; done` (`proposal/strategy-2027/stage1/call-arm/bin/call:33-35`)
+
+**Claude Code (`claude`)** — generate lowercase UUID before start: [RUN] `sid=$(uuidgen | tr 'A-Z' 'a-z')` (`proposal/strategy-2027/stage1/call-arm/bin/call:67`; save to `"$job/session"`). Answer: read `$out`; `$ev` holds stderr.
+- Start: [HELP] `claude -p --session-id "$sid" --permission-mode acceptEdits --setting-sources user < "$pf" > "$out" 2> "$ev"` (`claude --help`)
+- Continue: [HELP] `claude -p --resume "$sid" --permission-mode acceptEdits --setting-sources user < "$pf" > "$out" 2> "$ev"` (`claude --help`)
+
+**Codex CLI (`codex`)** — answer is written to `$out` (`-o`); after start, extract `sid` from `$ev`: [RUN] `sid=$(sed -n -E 's/.*"(thread_id|conversation_id)":"([^"]+)".*/\2/p' "$ev" | head -n 1)` (`proposal/strategy-2027/stage1/call-arm/bin/call:18,23`; save to `"$job/session"`).
+- Start: [HELP] `codex exec -s workspace-write --disable hooks --disable memories --json -o "$out" - < "$pf" > "$ev" 2>&1` (`codex exec --help`, `codex features list`)
+- Continue: [HELP] `codex exec resume --disable hooks --disable memories --json -o "$out" "$sid" - < "$pf" > "$ev" 2>&1` (`codex exec resume --help`, `codex features list`; omits `-s`)
+
+**Antigravity CLI (`agy`)** — hook-skip flag is `unknown` (`agy --help` lists `--settings`, no hook-disable flag). After start, extract `sid` from `$ev` with the `sed` command above, then extract the answer: [RUN] `grep '^{"event":"result"' "$ev" | tail -n 1 > "$job/result.json"` (`proposal/strategy-2027/stage1/call-arm/bin/call:26`) and [RUN] `plutil -extract result.response raw -o - "$job/result.json" > "$out"` (macOS `plutil`, `proposal/strategy-2027/stage1/call-arm/bin/call:27`).
+- Start: [HELP] `agy -p "$(cat "$pf")" --mode accept-edits --sandbox --output-format stream-json < /dev/null > "$ev" 2>&1` (`agy --help`)
+- Continue: [HELP] `agy -p "$(cat "$pf")" --conversation "$sid" --mode accept-edits --sandbox --output-format stream-json < /dev/null > "$ev" 2>&1` (`agy --help`)
+
+**Operating rules:**
+1. Resume only by explicit session id (`"$sid"`), never a "latest" shortcut.
+2. Run one call per worker conversation at a time.
+3. Record vendor, version, working directory, session id, output, error log, and exit status per job in `"$job"`.
+4. Exit `0` means only that the process finished — verify deliverables and tests before accepting a result.
+5. Strip session and AgentChute env vars (Setup above) and invoke the vendor binary directly, never an `ac` shim.
+
+The blanket bypass flags (`bypassPermissions`, `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-skip-permissions`) are what Stage 1 ran in a throwaway folder, shown below as evidence, not the recommendation.
+
+## Evidence from Stage 1
+
+### 1. When to use direct calls vs mail
 
 Use **direct calls** when:
 - The job is bounded and well-specified, and only gates and progress matter (`proposal/strategy-2027/stage1/RESULT.md:40`, `proposal/strategy-2027/stage1/REVIEW.md:126`).
@@ -17,7 +51,7 @@ Use **mail** when:
 
 A direct worker can still stop and return a question instead of guessing, receiving the coordinator's answer via session resume; needing a follow-up exchange alone does not require a standing mail lane (`proposal/strategy-2027/stage1/call-arm/NOTES.md:8`, `proposal/strategy-2027/stage1/run-C/calls/review/out-1.md.txt:1`).
 
-## 2. Commands per Stage 1 host
+### 2. Commands per Stage 1 host
 
 **Operating rules per job:**
 - Give explicit input paths, authorized scope, expected output, and a checkable completion condition; use the coordinator host's existing background-command completion rather than adding a scheduler or watchdog.
@@ -31,20 +65,20 @@ Stage 1 ran three worker hosts (`proposal/strategy-2027/stage1/run-C/session-met
 
 The helper runs each host command below in the background (`&`) and saves its process id to `calls/NAME/pid` (`proposal/strategy-2027/stage1/call-arm/bin/call:69,72,75,78`), which `pending` and `wait` need.
 
-### Claude Code (`claude`, Stage 1 `impl`)
+#### Claude Code (`claude`, Stage 1 `impl`)
 - **ID:** [RUN] `sid=$(uuidgen | tr 'A-Z' 'a-z')` — caller-generated lowercase UUID saved to `calls/impl/session` (`proposal/strategy-2027/stage1/call-arm/bin/call:67`).
 - **Start:** [RUN] `claude -p --session-id "$sid" --model opus --effort high --permission-mode bypassPermissions < "$pf" > "$out" 2> "$ev"` (`proposal/strategy-2027/stage1/call-arm/bin/call:67,69`, `proposal/strategy-2027/stage1/run-C/calls/log.txt:1`).
 - **Continue:** [RUN] `claude -p --resume "$sid" --model opus --effort high --permission-mode bypassPermissions < "$pf" > "$out" 2> "$ev"` (`proposal/strategy-2027/stage1/call-arm/bin/call:68-69`, `proposal/strategy-2027/stage1/run-C/events.log:2`).
 - **Answer:** read stdout from `$out` (`calls/impl/out-N.md`); `$ev` captures stderr only (`proposal/strategy-2027/stage1/call-arm/bin/call:69`, `proposal/strategy-2027/stage1/REVIEW.md:104`).
 - **Non-bypass alternative:** [HELP] `claude -p --session-id "$sid" --permission-mode acceptEdits --setting-sources user < "$pf" > "$out" 2> "$ev"` (`claude --help`).
 
-### Codex CLI (`codex`, Stage 1 `review`)
+#### Codex CLI (`codex`, Stage 1 `review`)
 - **Start:** [RUN] `codex exec --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check -o "$out" - < "$pf" > "$ev" 2>&1` (`proposal/strategy-2027/stage1/call-arm/bin/call:71-72`, `proposal/strategy-2027/stage1/run-C/calls/log.txt:7`).
 - **Continue:** [RUN] `codex exec resume "$sid" --json --dangerously-bypass-approvals-and-sandbox --skip-git-repo-check -o "$out" - < "$pf" > "$ev" 2>&1` (`proposal/strategy-2027/stage1/call-arm/bin/call:71-72`, `proposal/strategy-2027/stage1/run-C/calls/log.txt:10`).
 - **ID & answer:** read final message from `-o "$out"` (`calls/review/out-N.md`); extract `"thread_id"` from JSONL `$ev` with [RUN] `sed -n -E 's/.*"(thread_id|conversation_id)":"([^"]+)".*/\2/p' "$ev" | head -n 1` (`proposal/strategy-2027/stage1/call-arm/bin/call:18,23`, `proposal/strategy-2027/stage1/run-C/calls/review/ev-1.txt.txt:1`).
 - **Non-bypass alternatives:** [HELP] `codex exec -s workspace-write --disable hooks --disable memories --json -o "$out" - < "$pf" > "$ev" 2>&1` (`codex exec --help`, `codex features list`); resume omits `-s`: [HELP] `codex exec resume --disable hooks --disable memories --json -o "$out" "$sid" - < "$pf" > "$ev" 2>&1` (`codex exec resume --help`).
 
-### Antigravity CLI (`agy`, Stage 1 `docs`)
+#### Antigravity CLI (`agy`, Stage 1 `docs`)
 - **Start:** [RUN] `agy -p "$(cat "$pf")" --dangerously-skip-permissions --output-format stream-json < /dev/null > "$ev" 2>&1` (`proposal/strategy-2027/stage1/call-arm/bin/call:74-75`, `proposal/strategy-2027/stage1/run-C/calls/log.txt:8`).
 - **Continue:** [RUN] `agy -p "$(cat "$pf")" --conversation "$sid" --dangerously-skip-permissions --output-format stream-json < /dev/null > "$ev" 2>&1` (`proposal/strategy-2027/stage1/call-arm/bin/call:74-75`, `proposal/strategy-2027/stage1/run-C/calls/log.txt:12`).
 - **ID & answer:** extract `"conversation_id"` from `$ev` with the `sed` pipeline above (`proposal/strategy-2027/stage1/call-arm/bin/call:18`, `proposal/strategy-2027/stage1/run-C/calls/docs/ev-1.txt.txt:1`), then extract `result.response` from the last result event:
@@ -52,7 +86,7 @@ The helper runs each host command below in the background (`&`) and saves its pr
   - [RUN] `plutil -extract result.response raw -o - calls/docs/result.json > "$out"` (macOS `plutil`, `proposal/strategy-2027/stage1/call-arm/bin/call:27`, `proposal/strategy-2027/stage1/run-C/calls/docs/out-2.md.txt:1`; line 28 falls back to copying `result.json` on failure).
 - **Non-bypass alternative:** [HELP] `agy -p "$(cat "$pf")" --mode accept-edits --sandbox --output-format stream-json < /dev/null > "$ev" 2>&1` (`agy --help`).
 
-## 3. Recovery
+### 3. Recovery
 
 - **Exit 0 is not a checked result:** a zero exit status, startup event, or nonempty output means only that the process finished; the coordinator still checks deliverables and tests (`proposal/strategy-2027/stage1/run-C/timeline-coord.txt:138-142`), and preserves any reported blocker rather than treating it as completion.
 - **Dead call:** nonzero exit (e.g. `rc=137` on `SIGKILL`, `proposal/strategy-2027/stage1/run-C/calls/log.txt:4`, `proposal/strategy-2027/stage1/run-C/events.log:2-3`) or empty `$out` leaves `calls/NAME/pid` on disk (`proposal/strategy-2027/stage1/call-arm/bin/call:81`). Inspect the saved session, error log, and workspace files before resuming so side effects are not blindly repeated, then run [RUN] `sh bin/call resume NAME PROMPTFILE` (`proposal/strategy-2027/stage1/call-arm/NOTES.md:9`, `proposal/strategy-2027/stage1/run-C/timeline-coord.txt:18-21`) telling the worker it was cut off, to check what it already did, and finish.
@@ -61,7 +95,7 @@ The helper runs each host command below in the background (`&`) and saves its pr
 - **Surviving coordinator stop (detach probe):** in a macOS Claude Code 2.1.337 probe (`proposal/strategy-2027/stage1/review-probe-detach.txt:1-4`, `proposal/strategy-2027/stage1/REVIEW.md:68-79`), plain background children (current `bin/call`) and `nohup` children died on coordinator `SIGTERM` and survived `SIGKILL`; children in their own session (`own-session-child`, `own-session-reparented`) survived both `SIGTERM` and `SIGKILL`. The exact probe shell command is `unknown` (not recorded in `proposal/strategy-2027/stage1/review-probe-detach.txt` or `proposal/strategy-2027/stage1/REVIEW.md`), and `setsid` was not found on the test machine today. Unrun macOS launcher that writes the real child PID (not a wrapper PID) to `$d/pid` and propagates exit status while the caller lives (exit status is still lost if the parent dies):
   - [HELP] `python3 -c 'import pathlib,subprocess,sys; p=subprocess.Popen(sys.argv[2:],start_new_session=True); pathlib.Path(sys.argv[1]).write_text(f"{p.pid}\n"); rc=p.wait(); sys.exit(128-rc if rc<0 else rc)' "$d/pid" <cmd> [args...]` (`python3 -h`, `help(subprocess.Popen)` `start_new_session`, `help(pathlib.Path.write_text)`). Untested end-to-end with `bin/call wait` (`proposal/strategy-2027/stage1/REVIEW.md:102`).
 
-## 4. Accidental enrolment in this repository
+### 4. Accidental enrolment in this repository
 
 Hooks present in this checkout's repository root (none pass `--as`; four of the five files are local setup ignored by git per `.gitignore:33-37`, so a fresh clone has only `.claude/settings.json` until setup runs; scope hooks rather than deleting repo protections):
 - **Claude Code** (`.claude/settings.json:52-99`, tracked): `SessionStart` [DOC] `${AGENTCHUTE_BIN:-agentchute} boot --context-only` (`:59`); `UserPromptSubmit` [DOC] `${AGENTCHUTE_BIN:-agentchute} self-check --quiet` (`:69`), [DOC] `${AGENTCHUTE_BIN:-agentchute} pending --claude-hook UserPromptSubmit` (`:73`); `PreToolUse` [DOC] `${AGENTCHUTE_BIN:-agentchute} guard --pre-tool-use` (`:84`); `Stop` [DOC] `${AGENTCHUTE_BIN:-agentchute} turn-end --json` (`:94`). Local `.claude/settings.local.json` (gitignored, `.gitignore:37`) also loads if present.
@@ -77,7 +111,7 @@ Hooks present in this checkout's repository root (none pass `--as`; four of the 
 - **How Stage 1 avoided it:** (1) ran in a fresh directory initialized as its own Git repository with no agentchute pool or hooks (`proposal/strategy-2027/stage1/run-C/setup-steps.log:1-2`); (2) stripped session and bus env vars before launching any worker:
   - [RUN] `for v in $(env | sed -n -E 's/^(CLAUDECODE|CLAUDE_CODE_[A-Za-z0-9_]*|AGENTCHUTE_[A-Za-z0-9_]*|REX_[A-Za-z0-9_]*)=.*/\1/p'); do unset "$v"; done` (`proposal/strategy-2027/stage1/call-arm/bin/call:33-35`)
 
-## 5. Limits
+### 5. Limits
 
 - **No live visibility:** nothing of a worker is visible while it runs (`proposal/strategy-2027/stage1/RESULT.md:21`, `proposal/strategy-2027/stage1/REVIEW.md:104`).
 - **No peer-to-peer messaging, mid-run steering, or consumer-app chat continuity:** workers answer only the coordinator; worker-to-worker talks and a person stepping in mid-run were not tested (`proposal/strategy-2027/stage1/REVIEW.md:119`), and CLI sessions do not substitute for consumer-app conversations.

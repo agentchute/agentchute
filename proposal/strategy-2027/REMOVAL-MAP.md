@@ -11,16 +11,16 @@ Draft by opus-xhigh, 2026-12-09, beside `CONTRACT.md`; merged with the adviser's
 | No-overwrite delivery, unique identity | spec 29, 180, 189; `internal/loop/seq.go:154-183`, `333-350` | core | The guarantee is on the page; the link mechanics stay ours. |
 | Per-sender order of available messages | spec 178 | core | Askers rely on it; no gap tracking and no global order are added. |
 | Claim, then archive (at-least-once) | spec 192-201; `internal/op/claim.go`, `internal/op/ack.go` | core | Named take and done(receipt) on the page as logical operations; `check` and `ack` keep their names. |
-| Held mail redelivered first, marked | spec 196 | core | Recovery after a cut receive. |
-| Byte budget per check | spec 196; `internal/op/claim.go:23`, `267-276` | core | Becomes max_bytes; "always at least one" becomes "oversize reported and held". |
-| Commit exactly the set a complete receive covered (the guarantee) | spec 201, 203; `internal/op/ack.go:57-66` | core | The page's done(receipt): it consumes exactly what the receipt covered, nothing later; no selective acknowledge is planned. |
+| Held mail redelivered first, marked | spec 196 | core | On the page as "comes again, marked"; showing it first is our program's order. |
+| Byte budget per check | spec 196; `internal/op/claim.go:23`, `267-276` | reference | Size and rendering are binding policy; ours is 12 KiB with the first message always taken. Kept only as a proposal outside the core (CONTRACT.md). |
+| Commit exactly the set a complete receive covered (the guarantee) | spec 201, 203; `internal/op/ack.go:57-66` | core | The page's done: commit only mail covered by a completed take and valid ownership; the receipt may stay internal; no selective acknowledge is planned. |
 | Receive/output completion record (session, count, digest of the held set) | spec 203; `internal/loop/receive_completion.go` | reference | How our program represents the receipt; it stays inside the program and covers guarded lanes only; manual and hookless `ack` stays unprotected (next row). |
 | Manual and hookless `ack` (unconditional) | spec 201; `internal/op/ack.go:46-75` | reference | Kept exactly as today: an explicit caller assertion that gains no guarded protection. |
 | Envelope: `in_reply_to`, `reply_required` | spec 217-221 | core | Kept as in_reply_to and reply_wanted. |
 | Ignore unknown fields | spec 240-241 | core | Forward compatibility. |
 | Direct addressing, no broadcast | spec 253-254 | core | send names one recipient. |
 | Bodies are untrusted data | spec 579-581 | core | First line of the page. |
-| Fixed wake line, never content | spec 40, 279 | core | One line on the page; how the cue is typed is host. |
+| Fixed wake line, never content | spec 40, 279 | host | Moved off the page; the rule stands for host integration: injected text is a fixed line, never message content. |
 | Accepted mail survives restarts and the sweep | spec 196, 318 | core | Agreed with the adviser: discoverable after a restart. |
 | Stale-recipient refusal at send | `internal/op/send.go:60-81`; `internal/loop/seq.go:226-240`, `317-330`; spec 189 | core | Kept for ordinary addresses; skipped only for an operator-marked "may be away" address (AC243-Q-SLICE-01, branch `slice/away-address`, unmerged). |
 | "A sender doesn't care whether the recipient is live" | spec 322 | delete | Contradicts spec 189 and the code. |
@@ -28,12 +28,12 @@ Draft by opus-xhigh, 2026-12-09, beside `CONTRACT.md`; merged with the adviser's
 | Send body cap (4 MiB less headroom) | `internal/loop/registration.go:19-27`; `internal/cli/send.go:180-184` | core | "Size errors are reported"; the number is ours. |
 | File layout and discovery cascades | spec 75-129 | reference | The file store and the by-hand protocol stay as they are. |
 | Timestamp grammar and per-sender floor | spec 28, 171-176; `internal/loop/floor.go`, `internal/loop/tsid.go` | reference | How the file store makes refs unique; through a door refs are opaque. |
-| Legacy sequence-number grammar, read both | spec 182; `internal/loop/seq.go:54`, `75`; `internal/loop/inbox.go:44-52`, `171-205`, `225-237` | delete | Spec promised removal at the first minor release after 2.5; long past. |
+| Legacy sequence-number grammar, read both | spec 182; `internal/loop/seq.go:54`, `75`; `internal/loop/inbox.go:44-52`, `171-205`, `225-237` | reference | Compatibility: spec 182 sets the earliest removal, not a deadline; kept until deliberately retired. |
 | Frontmatter grammar | spec 225-238; `internal/loop/registration.go:303` | reference | Only a file writer needs it. |
 | Quarantine of malformed or oversize files | spec 184, 332-339 | reference | Store hygiene. |
 | Archive retention and clean-up line | spec 205-211 | reference | Housekeeping. |
 | Backpressure note (dead inbox grows) | spec 213 | reference | Operator advice; also wrong while the refusal stands. |
-| Registration row fields | spec 134-147; `internal/loop/registration.go` | reference | The page needs one time (last_seen), not a row format. |
+| Registration row fields | spec 134-147; `internal/loop/registration.go` | reference | Last seen is whatever the binding documents it observes; the row format is ours. |
 | Retired registration fields read and ignored | spec 140 | delete | "Ignore unknown fields" already covers it. |
 | Self-registration each session; enforced enrollment | spec 151-152, 259-262; `internal/cli/boot.go`, `internal/op/register.go` | reference | On the page the operator gives the address. |
 | One active consuming owner per address | spec 73, 155 | core | Coordinator's decision: another worker gets another address; "newest receipt wins" withdrawn; same-session re-checks stay allowed and no further lock is added. |
