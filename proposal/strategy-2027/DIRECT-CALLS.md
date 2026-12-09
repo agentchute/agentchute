@@ -1,6 +1,6 @@
 # Direct-Call Recipe
 
-Operating practice for bounded jobs, not a new AgentChute subsystem. Command labels: **RUN** = executed in Stage 1 (file:line cited); **run 2026-12-09 in a scratch copy** = executed in this round's scratch preflight (no worker started); **LIVE 2026-12-09** = run once by a real worker on that day, one start and one continue per vendor, in a scratch copy with its own test pool (`claude` 2.1.340, `codex` 0.174.0, `agy` 1.5.26; trivial prompts, so it shows the line works, not how a long job behaves); **HELP** = verified in the installed program's help only, not run by us; **DOC** = present in repo config/docs/code only, not run in Stage 1. Unverified behavior is written as `unknown`.
+Operating practice for bounded jobs, not a new AgentChute subsystem. Command labels: **RUN** = executed in Stage 1 (file:line cited); **run 2026-12-09 in a scratch copy** = executed in this round's scratch preflight (no worker started); **LIVE 2026-12-09** = run by real workers on that day (`claude` 2.1.340, `codex` 0.174.0, `agy` 1.5.26): one start and one continue per vendor with empty model/effort in a scratch copy with its own test pool (trivial prompts), plus two starts per vendor with model and effort set in empty folders outside any git repo (`codex` with `--skip-git-repo-check`); shows the lines run, not quality; **HELP** = verified in the installed program's help only, not run by us; **DOC** = present in repo config/docs/code only, not run in Stage 1. Unverified behavior is written as `unknown`.
 Files cited under `proposal/strategy-2027/stage1/` are the team's working records and are not on this branch, because they hold local paths and session ids.
 
 ## Recipe
@@ -11,7 +11,7 @@ Files cited under `proposal/strategy-2027/stage1/` are the team's working record
 
 For how to choose model and effort, see [`MODEL-CHOICE.md`](MODEL-CHOICE.md).
 
-**Start** (one vendor and fresh job folder per job; setup through prompt creation + Claude UUID **run 2026-12-09 in a scratch copy**; vendor lines **LIVE 2026-12-09** with empty model/effort, model/effort flags **HELP** only until first used; answer in `$job/out-1.md`, id in `$job/session`, `claude` `$ev` = stderr):
+**Start** (one vendor and fresh job folder per job; setup through prompt creation + Claude UUID **run 2026-12-09 in a scratch copy**; vendor lines **LIVE 2026-12-09** with model/effort empty and set — outside a git repo, `codex` exits 1 with `"Not inside a trusted directory and --skip-git-repo-check was not specified."` unless you add `--skip-git-repo-check`, per `codex exec --help` and `codex exec resume --help`; answer in `$job/out-1.md`, id in `$job/session`, `claude` `$ev` = stderr):
 ```sh
 vendor=claude; model=; effort=  # choose claude, codex, or agy; empty model/effort uses vendor default
 ( set -eu
@@ -21,10 +21,10 @@ vendor=claude; model=; effort=  # choose claude, codex, or agy; empty model/effo
   pf="$job/prompt-1.md"; out="$job/out-1.md"; ev="$job/ev-1.txt"; printf '%s\n' 'Reply with the single word OK.' > "$pf"  # run 2026-12-09 in a scratch copy
   case "$vendor" in
     claude) sid=$(uuidgen | tr 'A-Z' 'a-z'); printf '%s\n' "$sid" > "$job/session"  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:67); run 2026-12-09 in a scratch copy
-      claude -p --session-id "$sid" ${model:+--model} ${model:+"$model"} ${effort:+--effort} ${effort:+"$effort"} --permission-mode acceptEdits --setting-sources user < "$pf" > "$out" 2> "$ev" ;;  # LIVE 2026-12-09 (empty); --model/--effort HELP (claude --help)
-    codex) codex exec ${model:+-m} ${model:+"$model"} ${effort:+-c} ${effort:+"model_reasoning_effort=\"$effort\""} -s workspace-write --disable hooks --disable memories --json -o "$out" - < "$pf" > "$ev" 2>&1  # LIVE 2026-12-09 (empty); -m/-c HELP (codex exec --help, codex features list)
+      claude -p --session-id "$sid" ${model:+--model} ${model:+"$model"} ${effort:+--effort} ${effort:+"$effort"} --permission-mode acceptEdits --setting-sources user < "$pf" > "$out" 2> "$ev" ;;  # LIVE 2026-12-09 (empty and with --model/--effort)
+    codex) codex exec ${model:+-m} ${model:+"$model"} ${effort:+-c} ${effort:+"model_reasoning_effort=\"$effort\""} -s workspace-write --disable hooks --disable memories --json -o "$out" - < "$pf" > "$ev" 2>&1  # LIVE 2026-12-09 (empty in git repo; with -m/-c outside git repo via --skip-git-repo-check)
       sed -n -E 's/.*"(thread_id|conversation_id)":"([^"]+)".*/\2/p' "$ev" | head -n 1 > "$job/session" ;;  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:18,23)
-    agy) agy -p "$(cat "$pf")" ${model:+--model} ${model:+"$model"} ${effort:+--effort} ${effort:+"$effort"} --mode accept-edits --sandbox --output-format stream-json < /dev/null > "$ev" 2>&1  # LIVE 2026-12-09 (empty); --model/--effort HELP (agy --help; no hook switch found, see section 4)
+    agy) agy -p "$(cat "$pf")" ${model:+--model} ${model:+"$model"} ${effort:+--effort} ${effort:+"$effort"} --mode accept-edits --sandbox --output-format stream-json < /dev/null > "$ev" 2>&1  # LIVE 2026-12-09 (empty and with --model/--effort; no hook switch found inside a repo, see section 4)
       sed -n -E 's/.*"(thread_id|conversation_id)":"([^"]+)".*/\2/p' "$ev" | head -n 1 > "$job/session"  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:18,23)
       grep '^{"event":"result"' "$ev" | tail -n 1 > "$job/result.json" && plutil -extract result.response raw -o - "$job/result.json" > "$out" ;;  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:26-27)
     *) exit 2 ;; esac )
@@ -45,7 +45,7 @@ vendor=claude; model=; effort=; job="calls/claude.XXXXXXXX"  # set vendor, optio
     *) exit 2 ;; esac )
 ```
 
-**Operating rules:** (1) Resume only by explicit `"$sid"` (never "latest"); an answer of `AGAIN` to a prompt containing `AGAIN` does not prove the conversation was resumed — record the session id the host reports. (2) One call per worker conversation at a time. (3) Record vendor, version, model, effort, working directory, session id, output, error log, and exit status per job in `"$job"`. (4) Exit `0` means only that the process finished — verify deliverables and tests. (5) Strip session/bus env vars inside the subshell and invoke the vendor binary directly, never an `ac` shim.
+**Operating rules:** (1) Resume only by explicit `"$sid"` (never "latest"); an answer of `AGAIN` to a prompt containing `AGAIN` does not prove the conversation was resumed — record the session id the host reports. (2) One call per worker conversation at a time. (3) Record vendor, version, model, effort, working directory, session id, output, error log, and exit status per job in `"$job"`. (4) Exit `0` means only that the process finished — verify deliverables and tests. (5) Strip session/bus env vars inside the subshell and invoke the vendor binary directly, never an `ac` shim. (6) The block writes job records under `calls/` in the current folder; to leave a worker folder clean, keep `"$job"` at an absolute path elsewhere and `cd` to the work folder just before the vendor line.
 Blanket bypass flags (`bypassPermissions`, `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-skip-permissions`) are Stage 1 throwaway-folder evidence below, not the recommendation.
 
 ## Evidence from Stage 1

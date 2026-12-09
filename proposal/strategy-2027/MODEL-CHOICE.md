@@ -26,18 +26,24 @@ Why reviews never go down: a cheap review that wrongly says "pass" looks like a 
 
 ## Names today (observed 2026-12-09)
 
-Model names change often — re-check installed tools before pinning a name. Defaults observed in the 2026-12-09 live check:
+Model names change often — re-check installed tools before pinning a name.
 
+Defaults observed on 2026-12-09 (empty model/effort):
 - **Claude Code (`2.1.340`):** `claude-opus-5-5`
 - **Codex (`0.174.0`):** `gpt-6.2-astra` at effort `xhigh`
 - **Antigravity (`1.5.26`):** not reported in its event stream (list available names with `agy models`)
 
-Other vendor tier names discussed during review were untested suggestions and are not listed here.
+Accepted by the installed tools on 2026-12-09 (unranked; quality is not stated here):
+- **Claude Code (`2.1.340`):** `claude-haiku-5-5`, `claude-sonnet-5-5`
+- **Codex (`0.174.0`):** `gpt-6-luna`, `gpt-6.2-sol`
+- **Antigravity (`1.5.26`):** `gemini-4-hydrogen-low`, `gemini-4-carbon-medium`
 
 ## Facts and limits
 
-- Model and effort flags (`claude --model` / `--effort`, `codex -m` / `-c model_reasoning_effort=`, `agy --model` / `--effort`) are from installed `--help` output only (`HELP`). None was run in the 2026-12-09 live check; a line with model or effort set stays untested until its first real use.
+- Start model and effort flags (`claude --model` / `--effort`, `codex -m` / `-c model_reasoning_effort=`, `agy --model` / `--effort`) were run live on 2026-12-09; the Continue lines with model/effort set have not been run and remain `HELP` only until first used.
+- Outside a git repository, Codex exits 1 at once with `"Not inside a trusted directory and --skip-git-repo-check was not specified."`; adding `--skip-git-repo-check` (listed in `codex exec --help` and `codex exec resume --help`) made it run. Inside a git repository it ran without that flag.
 - `"high"` is not one scale across vendors.
-- Claude Code's plain text output (`-p`) has no token count.
-- Antigravity's `stream-json` events do not name the model that ran; record what was asked for and `unknown` for what was served.
-- Antigravity (`1.5.26`) has no CLI switch to turn off project hooks (`.agents/hooks.json` still runs on direct calls).
+- Served model and tokens: Claude Code's session record names the served model, while its plain text output (`-p`) has no token count; neither Codex events nor Antigravity `stream-json` events name the served model (record requested values in `"$job/meta"` and `unknown` for served).
+- Antigravity model names carry an effort tier (for example `gemini-4-carbon-medium`) and `agy` also takes `--effort`; on 2026-12-09 the same level was passed in both, and which wins when they differ was not tested.
+- Antigravity (`1.5.26`) has no CLI switch to turn off project hooks (`.agents/hooks.json` runs inside a repo that has them; in an empty folder outside the repo there are no project hook files, so this does not apply there).
+- Keeping job records in `calls/` inside the worker folder dirties that folder; to leave it clean, keep `"$job"` at an absolute path elsewhere and `cd` to the work folder just before the vendor line.
