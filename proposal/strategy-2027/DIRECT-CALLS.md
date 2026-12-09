@@ -1,6 +1,6 @@
 # Direct-Call Recipe
 
-Operating practice for bounded jobs, not a new AgentChute subsystem. Command labels: **RUN** = executed in Stage 1 (file:line cited); **HELP** = verified in the installed program's help today (`claude` 2.1.340, `codex` 0.174.0, `agy` 1.5.26), not run by us; **DOC** = present in repo config/docs/code only, not run in Stage 1. Unverified behavior is written as `unknown`.
+Operating practice for bounded jobs, not a new AgentChute subsystem. Command labels: **RUN** = executed in Stage 1 (file:line cited); **run 2026-12-09 in a scratch copy** = executed in this round's scratch preflight (no worker started); **HELP** = verified in the installed program's help today (`claude` 2.1.340, `codex` 0.174.0, `agy` 1.5.26), not run by us; **DOC** = present in repo config/docs/code only, not run in Stage 1. Unverified behavior is written as `unknown`.
 Files cited under `proposal/strategy-2027/stage1/` are the team's working records and are not on this branch, because they hold local paths and session ids.
 
 ## Recipe
@@ -10,28 +10,38 @@ Files cited under `proposal/strategy-2027/stage1/` are the team's working record
 - **Mail:** workers that must outlive a coordinator restart undisturbed, live per-pane operator visibility, or long-lived peers and design rounds.
 - A direct worker can still stop with a question and get the answer via session resume; one follow-up does not require a standing mail lane.
 
-**Setup** (sets every variable used below; write your task to `"$pf"` before starting, and advance `pf`, `out`, `ev` per follow-up):
-- [DOC] `job=calls/job-1; mkdir -p "$job"; pf="$job/prompt-1.md"; out="$job/out-1.md"; ev="$job/ev-1.txt"` (pattern from `proposal/strategy-2027/stage1/call-arm/bin/call:61-63`)
-- [RUN] `for v in $(env | sed -n -E 's/^(CLAUDECODE|CLAUDE_CODE_[A-Za-z0-9_]*|AGENTCHUTE_[A-Za-z0-9_]*|REX_[A-Za-z0-9_]*)=.*/\1/p'); do unset "$v"; done` (`proposal/strategy-2027/stage1/call-arm/bin/call:33-35`)
+**Setup and start** (one vendor and a fresh job folder per job; setup through prompt creation and Claude UUID were **run 2026-12-09 in a scratch copy**; no worker was started in this round):
+```sh
+vendor=claude  # choose claude, codex, or agy
+(
+  set -eu
+  for v in $(env | sed -n -E 's/^(CLAUDECODE|CLAUDE_CODE_[A-Za-z0-9_]*|AGENTCHUTE_[A-Za-z0-9_]*|REX_[A-Za-z0-9_]*)=.*/\1/p'); do unset "$v"; done  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:33-35); also run 2026-12-09 in a scratch copy
+  if env | cut -d= -f1 | grep -Eq '^(CLAUDECODE$|CLAUDE_CODE_|AGENTCHUTE_|REX_)'; then exit 1; fi  # run 2026-12-09 in a scratch copy
+  mkdir -p calls; job=$(mktemp -d "calls/$vendor.XXXXXXXX"); printf '%s\n' "$job"  # run 2026-12-09 in a scratch copy
+  pf="$job/prompt-1.md"; out="$job/out-1.md"; ev="$job/ev-1.txt"  # run 2026-12-09 in a scratch copy
+  printf '%s\n' 'Reply with the single word OK.' > "$pf"  # run 2026-12-09 in a scratch copy
+  case "$vendor" in
+    claude) sid=$(uuidgen | tr 'A-Z' 'a-z'); printf '%s\n' "$sid" > "$job/session"  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:67); also run 2026-12-09 in a scratch copy
+      claude -p --session-id "$sid" --permission-mode acceptEdits --setting-sources user < "$pf" > "$out" 2> "$ev" ;;  # HELP (claude --help)
+    codex) codex exec -s workspace-write --disable hooks --disable memories --json -o "$out" - < "$pf" > "$ev" 2>&1 ;;  # HELP (codex exec --help, codex features list)
+    agy) agy -p "$(cat "$pf")" --mode accept-edits --sandbox --output-format stream-json < /dev/null > "$ev" 2>&1 ;;  # HELP (agy --help; single written config, no hook switch found)
+    *) exit 2 ;;
+  esac
+)
+```
 
-**Claude Code (`claude`)** — generate lowercase UUID before start: [RUN] `sid=$(uuidgen | tr 'A-Z' 'a-z')` (`proposal/strategy-2027/stage1/call-arm/bin/call:67`; save to `"$job/session"`). Answer: read `$out`; `$ev` holds stderr.
-- Start: [HELP] `claude -p --session-id "$sid" --permission-mode acceptEdits --setting-sources user < "$pf" > "$out" 2> "$ev"` (`claude --help`)
-- Continue: [HELP] `claude -p --resume "$sid" --permission-mode acceptEdits --setting-sources user < "$pf" > "$out" 2> "$ev"` (`claude --help`)
-
-**Codex CLI (`codex`)** — answer is written to `$out` (`-o`); after start, extract `sid` from `$ev`: [RUN] `sid=$(sed -n -E 's/.*"(thread_id|conversation_id)":"([^"]+)".*/\2/p' "$ev" | head -n 1)` (`proposal/strategy-2027/stage1/call-arm/bin/call:18,23`; save to `"$job/session"`).
-- Start: [HELP] `codex exec -s workspace-write --disable hooks --disable memories --json -o "$out" - < "$pf" > "$ev" 2>&1` (`codex exec --help`, `codex features list`)
-- Continue: [HELP] `codex exec resume --disable hooks --disable memories --json -o "$out" "$sid" - < "$pf" > "$ev" 2>&1` (`codex exec resume --help`, `codex features list`; omits `-s`)
-
-**Antigravity CLI (`agy`)** — hook-skip flag is `unknown` (`agy --help` lists `--settings`, no hook-disable flag). After start, extract `sid` from `$ev` with the `sed` command above, then extract the answer: [RUN] `grep '^{"event":"result"' "$ev" | tail -n 1 > "$job/result.json"` (`proposal/strategy-2027/stage1/call-arm/bin/call:26`) and [RUN] `plutil -extract result.response raw -o - "$job/result.json" > "$out"` (macOS `plutil`, `proposal/strategy-2027/stage1/call-arm/bin/call:27`).
-- Start: [HELP] `agy -p "$(cat "$pf")" --mode accept-edits --sandbox --output-format stream-json < /dev/null > "$ev" 2>&1` (`agy --help`)
-- Continue: [HELP] `agy -p "$(cat "$pf")" --conversation "$sid" --mode accept-edits --sandbox --output-format stream-json < /dev/null > "$ev" 2>&1` (`agy --help`)
+- **Answers & IDs:** `claude` writes stdout to `$out` (`$ev` holds stderr); `codex` writes to `$out` (`-o`). For `codex` and `agy`, extract `sid` from `$ev` with [RUN] `sid=$(sed -n -E 's/.*"(thread_id|conversation_id)":"([^"]+)".*/\2/p' "$ev" | head -n 1)` (`proposal/strategy-2027/stage1/call-arm/bin/call:18,23`) and save to `"$job/session"`; for `agy` also extract the answer via [RUN] `grep '^{"event":"result"' "$ev" | tail -n 1 > "$job/result.json"` (`proposal/strategy-2027/stage1/call-arm/bin/call:26`) and [RUN] `plutil -extract result.response raw -o - "$job/result.json" > "$out"` (macOS `plutil`, `proposal/strategy-2027/stage1/call-arm/bin/call:27`).
+- **Continue** (run inside a fresh subshell with the same env strip and assertion, the saved `"$job"`, exact `"$sid"` from `"$job/session"`, and turn-2 `pf`/`out`/`ev` paths; no worker was started in this round):
+  - `claude`: [HELP] `claude -p --resume "$sid" --permission-mode acceptEdits --setting-sources user < "$pf" > "$out" 2> "$ev"` (`claude --help`)
+  - `codex`: [HELP] `codex exec resume --disable hooks --disable memories --json -o "$out" "$sid" - < "$pf" > "$ev" 2>&1` (`codex exec resume --help`, `codex features list`; omits `-s`)
+  - `agy` (one written configuration, no hook switch found): [HELP] `agy -p "$(cat "$pf")" --conversation "$sid" --mode accept-edits --sandbox --output-format stream-json < /dev/null > "$ev" 2>&1` (`agy --help`)
 
 **Operating rules:**
-1. Resume only by explicit session id (`"$sid"`), never a "latest" shortcut.
+1. Resume only by explicit session id (`"$sid"`), never a "latest" shortcut; an answer of `AGAIN` to a prompt containing `AGAIN` does not prove the conversation was resumed — record the session id the host reports.
 2. Run one call per worker conversation at a time.
 3. Record vendor, version, working directory, session id, output, error log, and exit status per job in `"$job"`.
 4. Exit `0` means only that the process finished — verify deliverables and tests before accepting a result.
-5. Strip session and AgentChute env vars (Setup above) and invoke the vendor binary directly, never an `ac` shim.
+5. Strip session and AgentChute env vars inside the subshell (above) and invoke the vendor binary directly, never an `ac` shim.
 
 The blanket bypass flags (`bypassPermissions`, `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-skip-permissions`) are what Stage 1 ran in a throwaway folder, shown below as evidence, not the recommendation.
 
@@ -107,7 +117,7 @@ Hooks present in this checkout's repository root (none pass `--as`; four of the 
 - For the hook commands above (`boot`, `self-check`, `pending`, `turn-end`), identity resolves from `--as`/`--from` then `AGENTCHUTE_AGENT_ID` with no fallback (`AGENTS.md:48-53`, `internal/cli/identity.go:47-64`, `internal/cli/boot.go:99`, `internal/cli/pending.go:82`, `internal/cli/self_check.go:158`); only a direct `serve` launch falls back to its wrapper's canonical ID (`internal/cli/identity.go:58-61`, `AGENTS.md:44`).
 - **Inherited `AGENTCHUTE_*`:** a worker launched by an enrolled lane takes the **caller's `AGENTCHUTE_AGENT_ID`** (plus serve token and runner PID). Because a direct child descends from the caller's runner PID, it passes the ancestry check (`internal/cli/ancestry.go:45-83`). Under the spec (same serve token, same session; not directly observed in Stage 1), hooks would therefore refresh the caller's registration, peek the caller's inbox, apply the caller's guard, and run `turn-end` on Stop — expected to risk committing or unlatching the caller's mail, or blocking Stop on the caller's unread mail (`AGENTCHUTE.md:203,215`). For Codex, a shared `app-server` daemon can also pin another lane's env (`AGENTS.md:46`; `--no-daemon` appears in `codex --help`, not `codex exec --help`).
 - **Unset `AGENTCHUTE_*`:** `boot`, `self-check`, `pending`, and `turn-end` fail on missing identity without enrolling (`internal/cli/boot.go:99-102`, `internal/cli/self_check.go:157-161`, `internal/cli/pending.go:82-85`, `internal/cli/turn_end.go:153-156`); `guard` fails open (`internal/cli/guard.go:55-57`). Exception: `--muse-hook` recovers the nearest live Muse runner ancestor from `$HOME/.agentchute/serve/<pid>.json` (`AGENTS.md:53`, `internal/cli/serve_identity.go:107-120`).
-- **Headless hook firing and failure behavior inside this repo:** `unknown` (Stage 1 did not run inside this repository). Unrun options to suppress project hooks: Claude [HELP] `claude -p --setting-sources user < "$pf"`, [HELP] `claude -p --safe-mode < "$pf"`, or [HELP] `claude -p --bare < "$pf"` (API-key auth only) (`claude --help`); Codex [HELP] `codex exec --disable hooks --disable memories - < "$pf"` (`codex exec --help`, `codex features list`); `agy` hook-skip flag is `unknown` (`agy --help` lists `--settings`, no hook-skip option).
+- **Headless hook firing and failure behavior inside this repo:** Headless project-hook firing, output, and exit behavior remain unverified for these three recommended invocations. A stripped shell resolved an isolated test pool. The workers have not yet run with the matching project hooks. Unrun options to suppress project hooks: Claude [HELP] `claude -p --setting-sources user < "$pf"`, [HELP] `claude -p --safe-mode < "$pf"`, or [HELP] `claude -p --bare < "$pf"` (API-key auth only) (`claude --help`); Codex [HELP] `codex exec --disable hooks --disable memories - < "$pf"` (`codex exec --help`, `codex features list`); `agy` has one written configuration and no hook switch was found (`agy --help` lists `--settings`, no hook-disable option).
 - **How Stage 1 avoided it:** (1) ran in a fresh directory initialized as its own Git repository with no agentchute pool or hooks (`proposal/strategy-2027/stage1/run-C/setup-steps.log:1-2`); (2) stripped session and bus env vars before launching any worker:
   - [RUN] `for v in $(env | sed -n -E 's/^(CLAUDECODE|CLAUDE_CODE_[A-Za-z0-9_]*|AGENTCHUTE_[A-Za-z0-9_]*|REX_[A-Za-z0-9_]*)=.*/\1/p'); do unset "$v"; done` (`proposal/strategy-2027/stage1/call-arm/bin/call:33-35`)
 

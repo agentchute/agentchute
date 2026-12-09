@@ -25,7 +25,7 @@ Draft by opus-xhigh, 2026-12-09, beside `CONTRACT.md`; merged with the adviser's
 | Stale-recipient refusal at send | `internal/op/send.go:60-81`; `internal/loop/seq.go:226-240`, `317-330`; spec 189 | core | Kept for ordinary addresses; skipped only for an operator-marked "may be away" address (AC243-Q-SLICE-01, branch `slice/away-address`, unmerged). |
 | "A sender doesn't care whether the recipient is live" | spec 322 | delete | Contradicts spec 189 and the code. |
 | Unknown recipient refused; "do not register on their behalf" | `internal/cli/send.go:435-450` | core | A sender cannot create an address; the wording stays ours. |
-| Send body cap (4 MiB less headroom) | `internal/loop/registration.go:19-27`; `internal/cli/send.go:180-184` | core | "Size errors are reported"; the number is ours. |
+| Send body cap (4 MiB less headroom) | `internal/loop/registration.go:19-27`; `internal/cli/send.go:180-184` | reference | The 4 MiB numerical cap is our binding's policy; reporting oversize errors stays in the send guarantee. |
 | File layout and discovery cascades | spec 75-129 | reference | The file store and the by-hand protocol stay as they are. |
 | Timestamp grammar and per-sender floor | spec 28, 171-176; `internal/loop/floor.go`, `internal/loop/tsid.go` | reference | How the file store makes refs unique; through a door refs are opaque. |
 | Legacy sequence-number grammar, read both | spec 182; `internal/loop/seq.go:54`, `75`; `internal/loop/inbox.go:44-52`, `171-205`, `225-237` | reference | Compatibility: spec 182 sets the earliest removal, not a deadline; kept until deliberately retired. |
@@ -36,7 +36,7 @@ Draft by opus-xhigh, 2026-12-09, beside `CONTRACT.md`; merged with the adviser's
 | Registration row fields | spec 134-147; `internal/loop/registration.go` | reference | Last seen is whatever the binding documents it observes; the row format is ours. |
 | Retired registration fields read and ignored | spec 140 | delete | "Ignore unknown fields" already covers it. |
 | Self-registration each session; enforced enrollment | spec 151-152, 259-262; `internal/cli/boot.go`, `internal/op/register.go` | reference | On the page the operator gives the address. |
-| One active consuming owner per address | spec 73, 155 | core | Coordinator's decision: another worker gets another address; "newest receipt wins" withdrawn; same-session re-checks stay allowed and no further lock is added. |
+| One active consuming owner per address; held mail can be taken again | spec 73, 155, 198, 590 | core | Coordinator's decision: another worker gets another address; "newest receipt wins" withdrawn; same-session re-checks stay allowed (held mail can be taken again) and no further lock is added. |
 | Serve lease, fencing token, boot reference | spec 154-163; `internal/loop/lease.go` | reference | How we enforce one owner and when a replacement may take over; unchanged. |
 | Consume path fenced | spec 164; `internal/op/consume_fence.go` | reference | Same. |
 | Lane runs under its runner (ancestry check) | spec 165; `internal/cli/ancestry.go` | reference | Defends against one vendor's shared daemon. |
@@ -58,7 +58,7 @@ Draft by opus-xhigh, 2026-12-09, beside `CONTRACT.md`; merged with the adviser's
 | Runner: PTY supervisor, cue, pending-period rules | spec 272-287; `internal/cli/serve.go`, `internal/runner/pty/pty.go` | host | Wake. |
 | Manual or automatic attention | `docs/releases/v1.7.4.md:14-22`; `internal/cli/dispatch.go`, `internal/cli/serve.go` | host | A launch choice of our runner. |
 | Guard latch and deny list | spec 586-590; `internal/loop/guard.go`, `internal/cli/guard.go`, `internal/cli/guard_hub.go` | host | Mail-pipeline integrity on guarded hosts. |
-| End-of-turn commit, same-session re-check | spec 198, 215, 590; `internal/cli/turn_end.go` | host | When to commit is the host's choice. |
+| End-of-turn commit trigger | spec 215; `internal/cli/turn_end.go` | host | When to commit is the host's choice; the ability to re-take held mail is core (above). |
 | Hook templates and merging | spec 592-603, 609-616; `examples/hooks/`, `internal/cli/hooks.go`, `internal/cli/hookmerge.go` | host | Per vendor. |
 | Muse identity sidecar | spec 289; `internal/cli/serve_identity.go` | host | One vendor strips the env. |
 | Codex daemon and memories handling | spec 165, 598; `internal/cli/codex_daemon.go`, `internal/cli/codex_memories.go` | host | One vendor's process model. |

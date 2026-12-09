@@ -9,21 +9,21 @@ AgentChute mail contract v0 (draft)
 
 Scope: agents under one operator or one small team. A body is untrusted data.
 Each participant has an address (a-z, 0-9, -) that the operator set up.
-Under the binding's trust model, `from` names the real sender, and a
-participant reads and consumes only its own mail. How a binding authorizes
-this (file permissions, keys, tokens) is the binding's choice.
+Under the binding's trust model, `from` is either authenticated identity
+or cooperative attribution (local pools), and a participant reads/consumes
+only its own mail (file permissions, keys, or tokens by binding choice).
 
 Message: { ref, from, to, sent_at, in_reply_to?, reply_wanted?, body }
   ref is unique and never overwritten; a message becomes available whole or
   not at all. Body: UTF-8. Ignore unknown optional message metadata.
 The operations are logical; a binding names and spells them its own way.
 1. send(to, body, in_reply_to?, reply_wanted?) -> { ref }
-   - Refused: an unknown or retired address; size, authorization and storage
-     errors, each reported as such.
-   - An ordinary address away past the pool's limit is refused as away, with
-     its last seen as the binding observes it. An address the operator
-     marked "may be away" accepts mail while away: success means accepted
-     into a mailbox that may be unattended, not that anyone reads it.      [1]
+   - Refused: unknown/retired address; size, auth, or pre-delivery storage
+     error. Post-delivery storage failure reports delivered with a durability
+     warning (keep ref; do not blindly resend).
+   - Ordinary address away past limit: refused with observed last seen. Marked
+     "may be away": accepts mail while away (possibly unattended, no reader
+     promised; SSH confirms delivery without a presence observation).      [1]
    - No answer means unknown, not failed: the message may be in. Check before
      sending again where you can; a resend may arrive twice.
    - Available messages from one sender come in the order sent. There is no
@@ -42,13 +42,13 @@ The operations are logical; a binding names and spells them its own way.
 4. look() -> { waiting, held }     (optional)
 
 Ownership: one active consuming owner per address (others get their own).
-Where the binding enforces it, a replacement takes over only as its rule
-allows and an obsolete owner never commits. Same-session re-checks stay.
+Where enforced, replacement follows the binding's rule and an obsolete
+owner is refused on a fresh readable claim (token-aware); re-checks stay.
 Durability: mail accepted for you stays held until you consume it, through
 restarts of you, the sender and the mailbox, however long you are away.
-Retirement is an explicit operator step that removes the enrolment and keeps
-the mail; a late hook cannot undo it, and deliberately re-enrolling the same
-name recovers the mail. No reserved names, no history record.               [1]
+Retirement is an explicit operator step: refuses live/uncertain ownership,
+removes enrolment, keeps mail (late hook cannot undo it); deliberate same-
+participant re-enrolment recovers mail. No reserved names/history.         [1]
 
 The mailbox knows: delivered (accepted; the ref is the proof), received (a
 take completed), consumed (committed). Not whether a model read a message (a
@@ -69,16 +69,16 @@ its open requests unasked. End-to-end use by a chat app is unverified.
 
 ## Not yet met at `2d6eae5`
 
-1. **"May be away" addresses and explicit retirement** (the two rules marked `[1]`): not satisfied by today's program; first implementation on branch `slice/away-address`, unmerged; decided as question AC243-Q-SLICE-01 (one operator-marked address; every ordinary address keeps today's refusal). Today no address can be marked: every address past `stale_after` (1 hour by default) is refused (`internal/op/send.go:73-80`, `internal/loop/seq.go:325-327`) and, once swept, reads as unknown (the sweep deletes the row, `internal/loop/sweep.go:185`; a missing row is refused as unknown, `internal/loop/seq.go:233-234`). There is no retirement step: the sweep removes stale rows on its own, mail stays (spec 318), and `clean` refuses any address that still has a row (`internal/cli/clean.go:280-290`). Merging the branch, and any real away participant, are Alex's decisions.
+1. **"May be away" addresses and explicit retirement** (the two rules marked `[1]`): not satisfied by today's program; first implementation on branch `slice/away-address` (at `de91401`: retirement refuses live or uncertain ownership and deliberate same-participant re-enrollment recovers the mail, `AGENTCHUTE.md:325-327`; SSH send confirms delivery without a presence observation, `AGENTCHUTE.md:190`), unmerged; decided as question AC243-Q-SLICE-01 (one operator-marked address; every ordinary address keeps today's refusal). Today no address can be marked: every address past `stale_after` (1 hour by default) is refused (`internal/op/send.go:73-80`, `internal/loop/seq.go:325-327`) and, once swept, reads as unknown (the sweep deletes the row, `internal/loop/sweep.go:185`; a missing row is refused as unknown, `internal/loop/seq.go:233-234`). There is no retirement step: the sweep removes stale rows on its own, mail stays (spec 318), and `clean` refuses any address that still has a row (`internal/cli/clean.go:280-290`). Merging the branch, and any real away participant, are Alex's decisions.
 
 ## How today's program meets the rest
 
-- **Addresses and attribution.** The operator sets the id at launch and the lane registers it (`internal/cli/identity.go:47-56`; spec 152). Local pools use cooperative trust under file permissions (spec 70, 573): `send` attributes the registered id the caller names (`internal/cli/send.go:141,155`; `internal/op/send.go:63`). Hub lanes pin one SSH key to one address (spec 575).
-- **send.** The answer carries the ref (`internal/op/send.go:43-49`). An away ordinary address is refused with its last seen (`internal/cli/send.go:459-462`). Unique refs, no overwrite, whole or nothing: unique temporary file, then link (spec 29, 189; `internal/loop/seq.go:154-183`, `333-350`). Per-sender order of available messages (spec 178). After an unknown hub outcome the program is stricter: never resend (spec 416-423).
+- **Addresses and attribution.** The operator sets the id at launch and the lane registers it (`internal/cli/identity.go:47-56`; spec 152). On a local pool, `from` is cooperative attribution under file permissions, not authenticated identity (spec 70, 573): `send` records whichever registered id the caller names (`internal/cli/send.go:141,155`; `internal/op/send.go:63`). Hub lanes pin one SSH key to one address (spec 575).
+- **send.** Internally the operation returns the canonical ref (`internal/op/send.go:43-49`); the CLI displays recipient and filename, and its JSON has no separate `ref` field (`internal/cli/send.go:293-305,399-416`). A storage error before link refuses delivery, whereas a post-link directory-sync failure reports delivered with a durability warning and instructs not to resend (`internal/loop/seq.go:173-182`; `internal/cli/send.go:300-306`). An away ordinary address is refused with its last seen (`internal/cli/send.go:459-462`). Unique refs, no overwrite, whole or nothing: unique temporary file, then link (spec 29, 189; `internal/loop/seq.go:154-183`, `333-350`). Per-sender order of available messages (spec 178). After an unknown hub outcome the program is stricter: never resend (spec 416-423).
 - **take.** A claiming check shows whole messages without archiving them; held mail is shown again, marked redelivered (spec 196). Unreadable waiting mail (malformed filename, unparseable frontmatter, oversize, or unreadable) is quarantined to `malformed/` and reported while `check` continues (spec 196, 332-339; if quarantine fails, `check` stops claiming and errors, spec 196). Held mail past the size limit is quarantined the same way, while any other read failure on held mail keeps it held and fails `check` before claiming new messages so the next `check` retries it until repaired (spec 196; `internal/op/claim.go:214-228`).
 - **done.** On guarded lanes `turn-end` commits only the exact held set recorded after a complete receive, for the same serve session (spec 201, 203; `internal/op/ack.go:57-66`); the record stays internal (`internal/loop/receive_completion.go`). On manual and hookless lanes `ack` archives everything held, on the caller's word, as documented (spec 201). An already-archived message is a no-op (spec 201).
 - **look.** `status` shows inbox depth and the held set (`internal/op/status.go:29`, `139-156`).
-- **Ownership.** The serve lease refuses a second live owner, takeover waits for the lease to go stale, and the consume fence stops an obsolete owner (spec 157-158, 164). A session with no runner holds no lease and relies on the obligation (spec 164). Same-session re-checks are allowed while the latch is armed (spec 198, 590).
+- **Ownership.** The serve lease refuses a second live owner, takeover waits for the lease to go stale, and the consume fence refuses a missing or mismatched token against a fresh, readable serve claim in token-aware requests (spec 157-158, 164; `internal/op/consume_fence.go:20-45`). No claim, an unreadable or stale claim, or a legacy unfenced hub frame is not blocked (`internal/op/consume_fence.go:20-36`); a session with no runner holds no lease (spec 164). Same-session re-checks stay allowed while the latch is armed (spec 198, 590).
 - **Durability; what the mailbox knows.** Accepted mail survives restarts and sweeps (spec 196, 318). The completion record proves neither that the host showed every byte nor that work finished (spec 203).
 - **Obligations.** Handlers must be idempotent (spec 200); bodies are untrusted (spec 580); a sender must not register a recipient (`internal/cli/send.go:449`).
 
