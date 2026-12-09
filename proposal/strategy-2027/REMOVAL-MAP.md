@@ -13,7 +13,8 @@ Draft by opus-xhigh, 2026-12-09, beside `CONTRACT.md`; merged with the adviser's
 | Claim, then archive (at-least-once) | spec 192-201; `internal/op/claim.go`, `internal/op/ack.go` | core | Named take and done(receipt) on the page as logical operations; `check` and `ack` keep their names. |
 | Held mail redelivered first, marked | spec 196 | core | Recovery after a cut receive. |
 | Byte budget per check | spec 196; `internal/op/claim.go:23`, `267-276` | core | Becomes max_bytes; "always at least one" becomes "oversize reported and held". |
-| Receive/output completion record (exact held set) | spec 203; `internal/loop/receive_completion.go`; `internal/op/ack.go:57-66` | core | The page's receipt describes this protection; it stays inside the program; no selective acknowledge is planned. |
+| Commit exactly the set a complete receive covered (the guarantee) | spec 201, 203; `internal/op/ack.go:57-66` | core | The page's done(receipt): it consumes exactly what the receipt covered, nothing later; no selective acknowledge is planned. |
+| Receive/output completion record (session, count, digest of the held set) | spec 203; `internal/loop/receive_completion.go` | reference | How our program represents the receipt; it stays inside the program and covers guarded lanes only; manual and hookless `ack` stays unprotected (next row). |
 | Manual and hookless `ack` (unconditional) | spec 201; `internal/op/ack.go:46-75` | reference | Kept exactly as today: an explicit caller assertion that gains no guarded protection. |
 | Envelope: `in_reply_to`, `reply_required` | spec 217-221 | core | Kept as in_reply_to and reply_wanted. |
 | Ignore unknown fields | spec 240-241 | core | Forward compatibility. |
