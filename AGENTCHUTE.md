@@ -113,7 +113,7 @@ This page is the protocol: what every participant and every implementation can r
 
 ## 5. What the coordinator can rely on
 
-- **Who is there.** `status` (section 4.4). Through a hub it shows the hub's full list.
+- **Who is there.** `status` (section 4.4). Through a hub it shows the hub's list.
 - **Who owes a reply.**
   - After delivering an ask, the program records it in the asker's own list with a deadline: 30 minutes by default, or as set for that ask. A bookkeeping warning means the ask was delivered but is not tracked.
   - The entry is cleared when the asker takes a reply to that ask from that recipient, even after the deadline.
