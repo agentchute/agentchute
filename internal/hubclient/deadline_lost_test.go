@@ -174,6 +174,26 @@ func deadlineRowReference(t *testing.T, remote *loop.RemoteConfig) string {
 	return code
 }
 
+func TestOpenOneShotSilentHelloReturnsConnect(t *testing.T) {
+	remote := testRemote(t)
+	client, server := net.Pipe()
+	closeHub := serveOneFrameThenClose(server)
+	defer closeHub()
+	defer client.Close()
+
+	// The hub consumes hello and stays silent. Expire the client's real pipe
+	// deadline immediately so this exercises the read without a ten-second wait.
+	transport := &deadlineTransport{Conn: client, afterReadDeadline: func() {
+		if err := client.SetReadDeadline(time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}}
+	_, err := OpenOneShotTransport(transport, remote, "codex", "test")
+	if got := ErrorCode(err); got != "E_CONNECT" {
+		t.Fatalf("silent hello returned %q, want E_CONNECT: %v", got, err)
+	}
+}
+
 func TestOpenOneShotClassifiesADeadlineItCannotSetLikeItsNeighbour(t *testing.T) {
 	remote := testRemote(t)
 

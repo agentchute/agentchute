@@ -2,6 +2,7 @@ package hubwire
 
 import (
 	"errors"
+	"os"
 
 	"github.com/agentchute/agentchute/internal/op"
 )
@@ -77,12 +78,17 @@ type ProtocolError struct {
 	Msg          string
 	Retriable    bool
 	ClaimedHeld  bool
-	readDeadline error
+	readDeadline bool
 }
 
 func (e *ProtocolError) Error() string { return e.Msg }
 
-func (e *ProtocolError) Unwrap() error { return e.readDeadline }
+// EndedOnDeadline reports whether a read deadline expired, including during a
+// truncated frame. The hub uses this to close an expired hello handshake.
+func EndedOnDeadline(err error) bool {
+	var pe *ProtocolError
+	return errors.Is(err, os.ErrDeadlineExceeded) || (errors.As(err, &pe) && pe.readDeadline)
+}
 
 func protocolError(code, msg string) error {
 	return &ProtocolError{Code: code, Msg: msg}

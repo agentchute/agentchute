@@ -36,14 +36,14 @@ func NewReader(r io.Reader) *Reader {
 	return &Reader{r: bufio.NewReaderSize(r, MaxControlLine+1)}
 }
 
-// Retain the deadline for callers with a handshake cutoff. A partial frame
-// ending in EOF must still be classified as malformed, never as a clean EOF.
+// truncatedFrame records whether the deadline expired while reading the frame.
+// The underlying read error stays private so clients retain the protocol error.
 func truncatedFrame(msg string, err error) error {
-	e := &ProtocolError{Code: CodeMalformedFrame, Msg: msg}
-	if errors.Is(err, os.ErrDeadlineExceeded) {
-		e.readDeadline = os.ErrDeadlineExceeded
+	return &ProtocolError{
+		Code:         CodeMalformedFrame,
+		Msg:          msg,
+		readDeadline: errors.Is(err, os.ErrDeadlineExceeded),
 	}
-	return e
 }
 
 func (r *Reader) Read() (RawFrame, error) {
