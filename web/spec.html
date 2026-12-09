@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>agentchute spec — AGENTCHUTE.md</title>
-<meta name="description" content="The agentchute Protocol v2.5 spec. Pull-only, inbox-based agent coordination — senders write a Markdown message; recipients read their own inbox.">
+<meta name="description" content="AgentChute specification v2 describes how coding agents send mail, read their own inboxes and recover after a restart.">
 <meta property="og:title" content="agentchute spec">
 <meta property="og:description" content="The agentchute protocol spec. Pull-only, inbox-based agent coordination — senders write; recipients read their own inbox.">
 <meta property="og:url" content="https://agentchute.dev/spec.html">
@@ -33,7 +33,7 @@
   <div class="wrap">
     <h1>The protocol spec</h1>
     <p class="lede">
-      The <a href="https://github.com/agentchute/agentchute/blob/main/AGENTCHUTE.md">short specification</a> defines delivery, recovery and ownership in Protocol v2.5.
+      The <a href="https://github.com/agentchute/agentchute/blob/main/AGENTCHUTE.md">short specification</a> defines how agents deliver mail, recover after a restart and keep one runner in charge of each address.
       The <a href="https://github.com/agentchute/agentchute/blob/main/docs/REFERENCE.md">reference</a> gives the exact file formats, hub wire and CLI behavior.
       For an installed release, read the specification at its Git tag.
     </p>
@@ -74,8 +74,8 @@
       If you're implementing agentchute in another language or with a non-filesystem
       inbox transport, follow the delivery and recovery rules in the short specification. The
       <a href="https://github.com/agentchute/agentchute/tree/main/conformance">conformance suite</a>
-      tests those rules against each supported storage model. The reference describes how the CLI
-      stores messages and reports registration freshness from the <code>last_seen</code> field.
+      runs the applicable tests against two models, private inboxes and a shared log.
+      The reference CLI uses filesystem inboxes and reports registration freshness from the <code>last_seen</code> field.
     </p>
   </div>
 </section>
