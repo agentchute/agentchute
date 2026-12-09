@@ -232,14 +232,14 @@ func evaluateGatePhase(phase string, s GateResp, requireConfirm, ackStaleReg boo
 		reasons = append(reasons, fmt.Sprintf("%d unread direct message(s) in inbox", s.UnreadCount))
 	}
 	if s.MalformedCount > 0 {
-		reasons = append(reasons, fmt.Sprintf("%d malformed inbox file(s); run `agentchute check --as %s` to quarantine (§11)", s.MalformedCount, s.Agent))
+		reasons = append(reasons, fmt.Sprintf("%d malformed inbox file(s); run `agentchute check --as %s` to quarantine (AgentChute reference §11.1 Enforcement action)", s.MalformedCount, s.Agent))
 	}
 
 	// §5.3: every phase blocks on missing self-registration. An unenrolled
 	// agent has not declared itself to the pool; it can neither commit,
 	// finish, nor continue.
 	if s.MissingReg {
-		reasons = append(reasons, "not registered (run `agentchute boot --as <id> --vendor <vendor>` first; §5.3)")
+		reasons = append(reasons, "not registered (run `agentchute boot --as <id> --vendor <vendor>` first; see AgentChute reference §5.3 Enforced enrollment)")
 	}
 
 	// commit + release additionally block on age-stale registration unless the

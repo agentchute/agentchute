@@ -39,7 +39,7 @@ var embeddedSpecContent string
 
 const (
 	enrollmentVersion       = 37
-	specVersion             = 1
+	specVersion             = 2
 	gitignoreVersion        = 3
 	gitignoreBegin          = "# agentchute-gitignore v3 begin"
 	gitignoreEnd            = "# agentchute-gitignore v3 end"

@@ -50,7 +50,7 @@ func cmdSendWithOp(args []string, send sendOperation) error {
 	fs.StringVar(&fromID, "from", "", "sender agent id (or $AGENTCHUTE_AGENT_ID)")
 	fs.StringVar(&toID, "to", "", "recipient agent id")
 	fs.StringVar(&body, "body", "", "message body markdown; if empty, body is read from stdin")
-	fs.StringVar(&bodyFile, "body-file", "", "read the body verbatim from this file (no shell redirection; the only multi-line body form that works while the §15 guard latch is held)")
+	fs.StringVar(&bodyFile, "body-file", "", "read the body verbatim from this file (no shell redirection; the only multi-line body form that works while the guard latch is held (AgentChute reference §15 Security Considerations))")
 	fs.StringVar(&replyTo, "reply-to", "", "prior message ref this is replying to (emitted as in_reply_to; discharges the asker's .owed obligation when they consume it)")
 	fs.BoolVar(&ask, "ask", false, "set reply_required: true and prepend `## ASK` heading to the body")
 	fs.DurationVar(&replyBy, "reply-by", 0, "with --ask: override the owed-reply deadline (e.g. 1h; default 30m)")
@@ -199,15 +199,9 @@ func cmdSendWithOp(args []string, send sendOperation) error {
 		// to the next spelling someone reasonably chooses; the rule itself
 		// stays a prose covenant, not a mechanically checkable one.
 		body = applyAskHeading(body)
-		// Self-send + --ask is a loop hazard per AGENTCHUTE.md §6.4: the
-		// sender immediately owes itself a reply. The combination is
-		// legitimate (e.g., a deliberate scratch obligation) so we deliver
-		// the message, but emit a stderr warning so the operator pauses on
-		// the unusual shape. Replies (via --reply-to) MUST NOT propagate
-		// --ask — that's the protocol invariant that keeps automated
-		// agents from looping. Real-bake-driven, codex review aligned.
+		// A self-ask is valid, but repeating --ask on replies can create a loop.
 		if fromID == toID {
-			fmt.Fprintf(os.Stderr, "warning: self-send with --ask creates a self-reply obligation; per AGENTCHUTE.md §6.4 your reply MUST NOT propagate --ask\n")
+			fmt.Fprintf(os.Stderr, "warning: self-send with --ask creates a self-reply obligation; omit --ask when replying to avoid a reply loop\n")
 		}
 	}
 

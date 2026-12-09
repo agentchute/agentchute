@@ -34,7 +34,7 @@ func hubClientPoolMismatchMessage(hubPool, hubID, joinedID, joinedPool, agentID 
 }
 
 func hubChannelLostMessage(argv []string) string {
-	return fmt.Sprintf("hub: channel to the hub was lost; the wrapper was stopped (fenced). Relaunch with: %s. (This lane was started with --relaunch=false; the default relaunches automatically, §6.7.)", strings.Join(argv, " "))
+	return fmt.Sprintf("hub: channel to the hub was lost; the wrapper was stopped (fenced). Relaunch with: %s. (This lane was started with --relaunch=false; the default relaunches automatically. See AgentChute reference §13.8, Channel loss and relaunch.)", strings.Join(argv, " "))
 }
 
 func hubOrderError() error {
@@ -121,11 +121,11 @@ func hubTurnEndConnectError() error {
 }
 
 func hubSenderNotRegisteredError(agentID string) error {
-	return fmt.Errorf("sender %q is not registered. Run `agentchute boot --as %s --vendor <vendor>` first (AGENTCHUTE.md §5.3)", agentID, agentID)
+	return fmt.Errorf("sender %q is not registered. Run `agentchute boot --as %s --vendor <vendor>` first (AgentChute reference §5.3 Enforced enrollment)", agentID, agentID)
 }
 
 func hubAgentNotRegisteredError(agentID string) error {
-	return fmt.Errorf("agent %q is not registered. Run `agentchute boot --as %s --vendor <vendor>` first (AGENTCHUTE.md §5.3)", agentID, agentID)
+	return fmt.Errorf("agent %q is not registered. Run `agentchute boot --as %s --vendor <vendor>` first (AgentChute reference §5.3 Enforced enrollment)", agentID, agentID)
 }
 
 func checkHubAuthorizedKeysAudit() doctorCheck {

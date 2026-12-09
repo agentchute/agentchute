@@ -17,6 +17,7 @@ import (
 func TestSetupRunnerInstallsAllFourShimsRegardlessOfDetection(t *testing.T) {
 	root := t.TempDir()
 	mustMkdir(t, filepath.Join(root, ".git"))
+	mustWrite(t, filepath.Join(root, "AGENTCHUTE.md"), []byte("# AGENTCHUTE.md\n<!-- agentchute-spec v1 -->\nlong specification\n"))
 	home := t.TempDir()
 	realDir := filepath.Join(t.TempDir(), "real")
 	mustMkdir(t, realDir)
@@ -47,8 +48,9 @@ func TestSetupRunnerInstallsAllFourShimsRegardlessOfDetection(t *testing.T) {
 		}
 	})
 
-	if _, err := os.Stat(filepath.Join(root, "AGENTCHUTE.md")); err != nil {
-		t.Fatalf("AGENTCHUTE.md not written: %v", err)
+	spec := string(mustRead(t, filepath.Join(root, "AGENTCHUTE.md")))
+	if spec != embeddedSpecContent || !strings.HasPrefix(spec, "# AGENTCHUTE.md\n<!-- agentchute-spec v2 -->\n") {
+		t.Fatal("setup did not install the canonical v2 specification")
 	}
 	if _, err := os.Stat(filepath.Join(root, ".codex", "hooks.json")); err != nil {
 		t.Fatalf("codex hooks not installed: %v", err)

@@ -18,7 +18,7 @@ func TestInitFreshEmpty(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	expectAction(t, plan, "AGENTCHUTE.md", "create v1")
+	expectAction(t, plan, "AGENTCHUTE.md", "create v2")
 	expectAction(t, plan, "CLAUDE.md", "create v37")
 	expectAction(t, plan, "CODEX.md", "create v37")
 	expectAction(t, plan, "GEMINI.md", "create v37")
@@ -413,7 +413,7 @@ func TestInitReplacesLegacySpecWithNoMarker(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expectAction(t, plan, "AGENTCHUTE.md", "replace legacy→v1")
+	expectAction(t, plan, "AGENTCHUTE.md", "replace legacy→v2")
 	applyAll(t, plan)
 
 	got, err := os.ReadFile(filepath.Join(root, "AGENTCHUTE.md"))
@@ -453,14 +453,14 @@ func TestInitSkipsWhenSpecMarkerCurrentAndMatches(t *testing.T) {
 // planEnrollmentFile already follows for its own marked block.
 func TestInitReplacesDriftedCurrentVersionSpec(t *testing.T) {
 	root := t.TempDir()
-	drifted := "# AGENTCHUTE.md\n<!-- agentchute-spec v1 -->\n\nhand-edited drift, not the canonical body\n"
+	drifted := "# AGENTCHUTE.md\n<!-- agentchute-spec v2 -->\n\nhand-edited drift, not the canonical body\n"
 	mustWrite(t, filepath.Join(root, "AGENTCHUTE.md"), []byte(drifted))
 
 	plan, err := computeInitPlan(root, "agentchute", false)
 	if err != nil {
 		t.Fatal(err)
 	}
-	expectAction(t, plan, "AGENTCHUTE.md", "replace v1 drift")
+	expectAction(t, plan, "AGENTCHUTE.md", "replace v2 drift")
 	applyAll(t, plan)
 
 	got, err := os.ReadFile(filepath.Join(root, "AGENTCHUTE.md"))

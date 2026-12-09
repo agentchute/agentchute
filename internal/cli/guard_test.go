@@ -410,7 +410,7 @@ func TestGuardMutatedDenyListStillDeniesAgentchuteSubcommands(t *testing.T) {
 }
 
 func TestGuardDenyReasonExplainsHowToReply(t *testing.T) {
-	for _, want := range []string{"§15", "claimed mail", "write the message to a file", "agentchute send", "--body-file", "one separate command"} {
+	for _, want := range []string{"AgentChute reference §15 Security Considerations", "claimed mail", "write the message to a file", "agentchute send", "--body-file", "one separate command"} {
 		if !strings.Contains(guardDenyReason, want) {
 			t.Errorf("missing %q in %q", want, guardDenyReason)
 		}

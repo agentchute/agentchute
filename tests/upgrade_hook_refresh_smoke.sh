@@ -203,8 +203,8 @@ new_hook=$(cat "$hook_path")
 grep -q 'poller' "$hook_path" &&
 	fail "refreshed hook still references the removed poller subcommand"
 
-grep -q 'agentchute-spec' "$spec_path" ||
-	fail "AGENTCHUTE.md was not stamped with the spec marker after update"
+cmp -s "$spec_path" "$repo/AGENTCHUTE.md" ||
+    fail "AGENTCHUTE.md differs from the canonical specification after update"
 
 env HOME="$home" XDG_CONFIG_HOME="$home/.config" SHELL=/bin/sh PATH="$shim_dir:/usr/bin:/bin" AGENTCHUTE_BIN="$installed" \
 	"$installed" doctor --as claude-code --control-repo "$fixture" >"$tmp/doctor-after.log" 2>&1 ||

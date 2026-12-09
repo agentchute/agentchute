@@ -528,7 +528,12 @@ func TestTurnEndSurvivesUnresolvableVendorForNonCanonicalID(t *testing.T) {
 		if err := cmdSend([]string{"--from", "alice", "--to", "sonnet", "--body", "hi"}); err != nil {
 			t.Fatalf("cmdSend: %v", err)
 		}
-		t.Setenv("AGENTCHUTE_SERVE_TOKEN", "tok-1")
+		lease, err := loop.AcquireServeLease(cfg, "sonnet")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = loop.ReleaseLease(lease) })
+		t.Setenv("AGENTCHUTE_SERVE_TOKEN", lease.Token)
 		t.Setenv("AGENTCHUTE_GUARD", "1")
 		if _, err := captureStdout(t, func() error { return cmdCheck([]string{"--as", "sonnet"}) }); err != nil {
 			t.Fatalf("cmdCheck(sonnet): %v", err)

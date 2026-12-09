@@ -80,7 +80,7 @@ func (r ClaimReq) budget() int {
 // quarantine and claim (#211).
 func quarantineUnreadable(cfg *loop.Config, agentID string, msg loop.Message, readErr error, noArchive bool, now time.Time, fenced func(func() error) error, sum *ClaimSummary, emit func(Event) error) error {
 	if noArchive {
-		return emit(NewNoteEvent(NoteWarn, fmt.Sprintf("%s cannot be read (%v); --no-archive suppressed §11 quarantine", msg.Filename, readErr)))
+		return emit(NewNoteEvent(NoteWarn, fmt.Sprintf("%s cannot be read (%v); --no-archive suppressed quarantine (AgentChute reference §11.1 Enforcement action)", msg.Filename, readErr)))
 	}
 	var quarantined string
 	var qerr error
@@ -188,12 +188,12 @@ func Claim(cfg *loop.Config, ctx Context, req ClaimReq, emit func(Event) error) 
 				continue
 			}
 			sum.Quarantined++
-			if eerr := emit(NewNoteEvent(NoteWarn, fmt.Sprintf("quarantined %s (malformed §6.1 filename) -> %s", OneLine(name, peerNameMaxRunes), OneLine(quarantined, peerNameMaxRunes*2)))); eerr != nil {
+			if eerr := emit(NewNoteEvent(NoteWarn, fmt.Sprintf("quarantined %s (malformed filename, AgentChute reference §6.1 Message identity & ordering) -> %s", OneLine(name, peerNameMaxRunes), OneLine(quarantined, peerNameMaxRunes*2)))); eerr != nil {
 				return sum, eerr
 			}
 		}
 	} else if len(skipped) > 0 {
-		msg := fmt.Sprintf("%d non-§6.1 file(s) in inbox; --no-archive suppressed §11 enforcement:", len(skipped))
+		msg := fmt.Sprintf("%d malformed filename(s) in inbox (AgentChute reference §6.1 Message identity & ordering); --no-archive suppressed quarantine (AgentChute reference §11.1 Enforcement action):", len(skipped))
 		for _, name := range skipped {
 			msg += "\n  " + OneLine(name, peerNameMaxRunes)
 		}
@@ -284,7 +284,7 @@ func Claim(cfg *loop.Config, ctx Context, req ClaimReq, emit func(Event) error) 
 		if verr := loop.ValidateMessageFrontmatter(content); verr != nil {
 			if req.NoArchive {
 				sum.Claimed++
-				if eerr := emit(NewNoteEvent(NoteWarn, fmt.Sprintf("%s has malformed frontmatter (%v); --no-archive suppressed §11 enforcement", msg.Filename, verr))); eerr != nil {
+				if eerr := emit(NewNoteEvent(NoteWarn, fmt.Sprintf("%s has malformed frontmatter (%v); --no-archive suppressed quarantine (AgentChute reference §11.1 Enforcement action)", msg.Filename, verr))); eerr != nil {
 					return sum, eerr
 				}
 				continue
@@ -306,7 +306,7 @@ func Claim(cfg *loop.Config, ctx Context, req ClaimReq, emit func(Event) error) 
 			}
 			sum.Claimed++
 			sum.Quarantined++
-			if eerr := emit(NewNoteEvent(NoteWarn, fmt.Sprintf("quarantined %s (malformed §6.4 frontmatter: %v) -> %s", msg.Filename, verr, quarantined))); eerr != nil {
+			if eerr := emit(NewNoteEvent(NoteWarn, fmt.Sprintf("quarantined %s (malformed frontmatter, AgentChute reference §6.4 Message envelope: %v) -> %s", msg.Filename, verr, quarantined))); eerr != nil {
 				return sum, eerr
 			}
 			continue

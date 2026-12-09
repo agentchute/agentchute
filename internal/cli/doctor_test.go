@@ -144,7 +144,7 @@ func TestDoctorSpecFreshnessMatchesEmbeddedSpec(t *testing.T) {
 // fixed anything.
 func TestDoctorSpecFreshnessWarnsOnStaleSpec(t *testing.T) {
 	cfg := newDoctorCfg(t)
-	if err := os.WriteFile(filepath.Join(cfg.ControlRepo, "AGENTCHUTE.md"), []byte("# AGENTCHUTE.md\n\nstale copy\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg.ControlRepo, "AGENTCHUTE.md"), []byte("# AGENTCHUTE.md\n<!-- agentchute-spec v1 -->\n\nold specification\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
