@@ -46,10 +46,10 @@ to mean to be more than a claim.
 
 | Test | Proves | Catches |
 |---|---|---|
-| **R1** presence | published fact with freshness; stale ⇒ not-alive | can't tell a live agent from a 4-days-gone dead mailbox |
+| **R1** presence | freshness follows the last registration update | a four-day-old registration still marked fresh |
 | **D1** atomic visibility | a mid-delivery message is never observable | readers acting on a half-written message |
 | **D2** no-overwrite | N concurrent deliveries all survive | a clobber silently dropping a message under load |
-| **O1** per-sender FIFO | one sender's order is preserved; cross-sender is advisory | reordering a sender's own messages / claiming a false total order |
+| **O1** per-sender FIFO | one poll preserves the order of one sender’s sequential deliveries | reordering messages already present from the same sender |
 | **C1** consume at-least-once | crash after act re-delivers (handler must be idempotent; no protocol receiver-side dedup backstop) | at-most-once consume losing a message on a crash |
 | **E1** envelope | unknown fields ignored; `From` required | a future field breaking old receivers; an anonymous message |
 | **B1** privacy | inbox keeps bodies private; log does not | — (this one *encodes the fork*, see below) |
@@ -72,7 +72,7 @@ exercise that case. `applies_to`, when present, limits a vector to named binding
 profiles such as `inbox`; when omitted, the vector is universal.
 
 Additional tests close the review gaps:
-- **`TestQ1_MalformedQuarantineNeverDeliveredOrConsumedOrDropped`** — an inbox-profile vector for §11.1 quarantine: malformed items are observable, never delivered/consumed, and never block valid mail.
+- **`TestQ1_MalformedQuarantineNeverDeliveredOrConsumedOrDropped`** — an inbox-profile vector for [quarantine](../docs/REFERENCE.md#111-enforcement-action): malformed items are observable, never delivered/consumed, and never block valid mail.
 - **`TestD1_FsyncOrdering`** — pins `write(tmp) → fsync(tmp) → link → fsync(dir)` and proves a crash at every step leaves the record absent-or-whole, never torn. Catches linking before fsync (a record that survives a power cut without its body).
 
 ### v2.5 plan B7 — the wire break (timestamp identity, at-most-once delivery)
@@ -101,8 +101,8 @@ unchanged; only the delivery-side guarantee changed.
 ### v2.5 plan B8 — one frontmatter grammar
 
 What used to be three hand-written parsers (one already deleted in A6) is
-now one flat key:value grammar, shared by message envelopes (§6.4) and
-registration rows (§5.2). `fm.go` reimplements it independently of the
+now one flat key:value grammar, shared by [message envelopes](../docs/REFERENCE.md#64-message-envelope) and
+[registration rows](../docs/REFERENCE.md#52-reference-mechanics-filesystem). `fm.go` reimplements it independently of the
 reference CLI's `internal/loop/parseFrontmatter` — proving the grammar, not
 just that Go code — against the same fixture set promoted from
 `internal/loop/frontmatter_characterization_test.go`.

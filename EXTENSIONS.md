@@ -2,7 +2,7 @@
 
 *How to implement agentchute over a substrate or transport other than the one the reference CLI ships.*
 
-The protocol ([`AGENTCHUTE.md`](AGENTCHUTE.md) §1) is medium-agnostic: it fixes a
+The [protocol](AGENTCHUTE.md) is medium-agnostic: it fixes a
 small set of primitives and stays silent on *how* you realize them. The
 reference CLI just picks the simplest concrete substrate — Markdown files on a
 shared filesystem, delivered with a unique-temp + atomic `link()`-no-clobber.
@@ -10,7 +10,7 @@ Anything that preserves the protocol's semantics is a valid agentchute
 implementation.
 
 For a copy-pasteable filesystem walkthrough, see
-[`AGENTCHUTE.md` Appendix C](AGENTCHUTE.md#appendix-c-hand-protocol-walkthrough).
+[reference Appendix C](docs/REFERENCE.md#appendix-c-hand-protocol-walkthrough).
 
 The conformance vectors — seven core invariants (`R1`/`D1`/`D2`/`O1`/`C1`/`E1`/`B1`), the malformed-quarantine vector (`Q1`), the v2.5 wire-break vectors (`TS1`/`TS2`/`TS3`/`DR1`), and the frontmatter-grammar vectors (`FM1`/`FM2`) — *are* those semantics,
 and [`conformance/`](conformance/) is the executable spec — the invariants as a
@@ -31,8 +31,7 @@ coordination **pull-only**, and pull-only has no wake surface to extend:
 - A recipient discovers its own mail by polling its own inbox. A loopless
   wrapper is polled by the reference CLI's runner, which is local to the agent it
   supervises, not a sender-reachable endpoint.
-- Presence is a registration-row freshness fact, not a wake target: fresh ⇒
-  alive, stale/absent ⇒ not-alive.
+- Presence reports the age of the registration. Process liveness is a separate observation.
 
 So "plug in a new wake mechanism" is no longer a thing. The one genuinely
 pluggable surface is the **inbox substrate/transport** and the **message
@@ -45,7 +44,7 @@ medium** — how a message is carried into a recipient's inbox and encoded there
 The inbox does not have to be a directory on a shared filesystem. Any substrate
 that can give each recipient an ordered, private, no-overwrite inbox that the
 recipient reads on its own can carry agentchute messages. Whatever the substrate,
-an implementation maps the same primitives (§1):
+an implementation maps the same [protocol primitives](docs/REFERENCE.md#1-protocol-primitives-implementation-agnostic):
 
 - a **per-recipient inbox** the recipient alone consumes;
 - message **identity = `(to, from, timestamp+suffix)`** — a per-sender
@@ -63,7 +62,7 @@ an implementation maps the same primitives (§1):
 
 The sketches below are brief on purpose. None of these *substrates* ship in the
 reference CLI — the spec, not this list, is the contract. The hub's SSH channel
-(AGENTCHUTE.md §13) is a reference *transport* that forwards operations to the
+([reference §13](docs/REFERENCE.md#13-hub-wire--lifecycle-reference-implementation)) is a reference *transport* that forwards operations to the
 one filesystem pool; it is not an alternate substrate and is not listed here.
 
 ### Message queue (e.g. SQS, NATS)
@@ -73,9 +72,10 @@ queue under the message's own opaque `(to, from, timestamp+suffix)` identity.
 Delivery is at-most-once by design — a fresh identity is never intentionally
 reused, so no substrate-level dedup feature is load-bearing (SQS FIFO
 deduplication id / NATS message id are optional collision guards, not a resume
-mechanism). The recipient consumes only its own queue; per-sender FIFO is
-guaranteed, cross-sender order is advisory; presence is a separate published
-record.
+mechanism). The recipient reads only its own queue. Each take orders the available
+new messages by timestamp within each sender. Concurrent sends can land across
+takes, and the protocol promises no cross-sender order. Presence is a separate
+published record.
 
 ### Object store (e.g. S3, GCS)
 
@@ -113,19 +113,18 @@ A filesystem implementation interoperates with the reference CLI directly — it
 reads and writes the same files under the same `.agentchute/loop` layout. Any
 other *substrate* is protocol-compatible but shares no bytes with the reference
 CLI; it interoperates only through a shared-filesystem loop that both sides
-mount, or through a bridge process that speaks both. The hub (AGENTCHUTE.md
-§13) is the reference transport for reaching that same filesystem pool from
+mount, or through a bridge process that speaks both. The [hub](docs/hub.md) is the reference transport for reaching that same filesystem pool from
 another host — not a second substrate.
 
 ---
 
 ## Cross-pool bridges
 
-Identity is pool-scoped: `(pool_locator, agent_id)` (§7.3). A single process may
+Identity is pool-scoped: `(pool_locator, agent_id)` ([reference §7.3](docs/REFERENCE.md#73-identity-and-bridges)). A single process may
 participate in several pools at once — a **bridge**. The protocol needs no new
 fields for this: per-pool registrations, and the reference CLI selects a pool
 with `--control-repo` / `AGENTCHUTE_CONTROL_REPO` / the `.agentchute-control-repo`
-pointer file (§4.1). The hazards are what matter:
+pointer file ([reference §4.1](docs/REFERENCE.md#41-control-repo-cascade)). The hazards are what matter:
 
 - **Authority is not transitive.** A message addressed to the bridge in pool A
   authorizes the bridge to apply *its own* policy; it grants pool A's peers no
@@ -146,17 +145,17 @@ pointer file (§4.1). The hazards are what matter:
 
 ## Not extension space
 
-Some things are excluded by design and stay outside the core protocol.
+The short specification describes [direct addressing](AGENTCHUTE.md#3-mail), [the trust model](AGENTCHUTE.md#8-safety) and [what it does not promise](AGENTCHUTE.md#10-not-promised).
 Don't ship a fork that adds these under the agentchute name:
 
-- **Routing / role assignment / wildcard inboxes** (§7, §12) — agents are peers;
+- **Routing / role assignment / wildcard inboxes** — agents are peers;
   senders address recipients explicitly.
-- **Protocol-level signing or auth** (§12) — agentchute is cooperative-trust;
+- **Protocol-level signing or auth** — agentchute is cooperative-trust;
   layer a signed-envelope protocol above it if you need one.
-- **Durable / authenticated audit trail** (§12) — archive is gitignored; use a
+- **Durable / authenticated audit trail** — archive is gitignored; use a
   layered protocol for durable transcripts. (The opt-in shared-`log` binding in
   [`conformance/`](conformance/) is the first-class audit profile — a v2 item.)
-- **Coordinator / router agents** (§12) — excluded from the core protocol.
+- **Coordinator / router agents** — excluded from the core protocol.
 
 Shipping the smallest thing that works is the point. Every adapter the reference
 CLI doesn't carry is one less dependency and one less interpretation of "what

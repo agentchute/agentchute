@@ -21,7 +21,7 @@
       <a href="./">home</a>
       <a href="blog/">blog</a>
       <a href="hub.html">ssh hub</a>
-      <a href="https://github.com/agentchute/agentchute/blob/v1.5.7/AGENTCHUTE.md">full spec</a>
+      <a href="https://github.com/agentchute/agentchute/blob/main/AGENTCHUTE.md">specification</a>
       <a href="https://github.com/agentchute/agentchute">github</a>
     </nav>
   </div>
@@ -33,10 +33,9 @@
   <div class="wrap">
     <h1>The protocol spec</h1>
     <p class="lede">
-      Protocol v2.5 deliberately changes the identity wire while retaining the pull-only primitives. The latest released version is
-      <a href="https://github.com/agentchute/agentchute/blob/v1.5.7/AGENTCHUTE.md"><code>AGENTCHUTE.md</code> at v1.5.7</a>
-      — it renders cleanly on GitHub with the right anchor links, table of contents, and code highlighting.
-      The summary below is a reading guide for what's in each section.
+      The <a href="https://github.com/agentchute/agentchute/blob/main/AGENTCHUTE.md">short specification</a> defines delivery, recovery and ownership in Protocol v2.5.
+      The <a href="https://github.com/agentchute/agentchute/blob/main/docs/REFERENCE.md">reference</a> gives the exact file formats, hub wire and CLI behavior.
+      For an installed release, read the specification at its Git tag.
     </p>
   </div>
 </section>
@@ -52,8 +51,8 @@
     <p>
       <strong>Reference implementation</strong>:
       Markdown files on a shared filesystem · unique-temp + atomic <code>link()</code>-no-clobber delivery ·
-      fixed <code>.agentchute/loop</code> directory · two-phase consume (<code>check</code> claims, <code>ack</code> commits) ·
-      the runner (<code>agentchute serve</code> / the <code>ac</code> dispatcher, <code>ac serve &lt;wrapper&gt;</code>) polls the agent's own inbox and injects a <code>check inbox</code> cue — no wake adapters, no central process.
+      default <code>.agentchute/loop</code> directory · <code>check</code> claims mail, then the end-of-turn hook or a manual <code>ack</code> files it ·
+      the runner (<code>ac serve &lt;wrapper&gt;</code>) polls the agent’s own inbox and types a <code>check inbox</code> cue when automatic attention is enabled.
     </p>
     <p>
       Alternate inbox transports (queues, S3-prefixed inboxes, HTTP endpoints, git-backed)
@@ -67,18 +66,16 @@
   <div class="wrap">
     <h2>Reading the spec</h2>
     <p>
-      Open <a href="https://github.com/agentchute/agentchute/blob/v1.5.7/AGENTCHUTE.md"><code>AGENTCHUTE.md</code> on GitHub</a>
+      Open <a href="https://github.com/agentchute/agentchute/blob/main/AGENTCHUTE.md"><code>AGENTCHUTE.md</code> on GitHub</a>
       for the full text with anchor links and code highlighting. Or grab it locally:
     </p>
-    <pre><code>curl -fsSL https://raw.githubusercontent.com/agentchute/agentchute/v1.5.7/AGENTCHUTE.md -O</code></pre>
+    <pre><code>curl -fsSL https://raw.githubusercontent.com/agentchute/agentchute/main/AGENTCHUTE.md -O</code></pre>
     <p>
       If you're implementing agentchute in another language or with a non-filesystem
-      inbox transport, the protocol primitives in §1 are the contract, and the
-      <a href="https://github.com/agentchute/agentchute/tree/v1.5.7/conformance">conformance suite</a>
-      is the executable spec — any implementation that passes it is conformant. The filesystem
-      sections show how the reference CLI maps those primitives to disk. Coordination is
-      pull-only: inbox delivery is durable; the recipient discovers messages by polling its
-      own inbox, and presence is a published <code>.live</code> fact (no wake adapters).
+      inbox transport, follow the delivery and recovery rules in the short specification. The
+      <a href="https://github.com/agentchute/agentchute/tree/main/conformance">conformance suite</a>
+      tests those rules against each supported storage model. The reference describes how the CLI
+      stores messages and reports registration freshness from the <code>last_seen</code> field.
     </p>
   </div>
 </section>

@@ -125,7 +125,7 @@ breaks later rather than now:
   would strand a credential the hub may already have authorized. Nothing to do; noted so the
   old symptom is recognisable if you meet it on an older binary.
 
-The complete error-code registry is in [AGENTCHUTE.md §13.10](../AGENTCHUTE.md#1310-error-code-registry).
+The complete error-code registry is in [reference §13.10](REFERENCE.md#1310-error-code-registry).
 
 ## When pinning is not applied
 
@@ -195,7 +195,7 @@ is enforced when the lock is acquired, not at each write, and it cannot be enfor
 time — so a writer that never took the lock is invisible to it: an agentchute binary older
 than this contract, or any process outside agentchute (an editor, a backup agent, a sync
 client) can still have a write orphaned or destroyed by a migration. See
-[AGENTCHUTE.md §13.9a](../AGENTCHUTE.md) for what the contract does and does not enforce.
+[reference §13.9a](REFERENCE.md#139a-writers-under-a-migrated-hub-tree) for what the contract does and does not enforce.
 
 ## Upgrading a machine that has two copies of agentchute
 

@@ -6,8 +6,7 @@ Per-wrapper hook templates, plus pointers for running a pool. The fastest path i
 ## Hook templates
 
 [`hooks/`](hooks/) holds the per-wrapper lifecycle hook templates the installer wires for
-you on `agentchute setup`. They run `boot` / `pending` / `gate` at the right lifecycle
-points so you don't call them by hand:
+you on `agentchute setup`. They register the lane, surface inbox context and run `turn-end` at the host’s end-of-turn hook:
 
 | Wrapper | Template |
 |---|---|
