@@ -51,5 +51,5 @@ What this supports: row 2 of the table. A fully specified job that a test decide
 - `"high"` is not one scale across vendors.
 - Served model and tokens: Claude Code's session record names the served model, while its plain text output (`-p`) has no token count; neither Codex events nor Antigravity `stream-json` events name the served model (record requested values in `"$job/meta"` and `unknown` for served).
 - Antigravity model names carry an effort tier (for example `gemini-4-carbon-medium`) and `agy` also takes `--effort`; on 2026-12-09 the same level was passed in both, and which wins when they differ was not tested.
-- Antigravity (`1.5.26`) has no CLI switch to turn off project hooks (`.agents/hooks.json` runs inside a repo that has them; in an empty folder outside the repo there are no project hook files, so this does not apply there).
+- Antigravity 1.5.26 had no CLI switch to disable project hooks. In the trial repository, its mailbox hooks ran at start and continue, failed on missing identity, and left the measured pool state unchanged. In the empty folders used for the model trials, there were no project hook files.
 - Keeping job records in `calls/` inside the worker folder dirties that folder; to leave it clean, keep `"$job"` at an absolute path elsewhere and `cd` to the work folder just before the vendor line.
