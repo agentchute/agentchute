@@ -69,6 +69,8 @@ Hand-protocol path (no binary, manual inbox/archive): see [`AGENTCHUTE.md`](AGEN
 
 **Response style**: `AGENTS.md` §7 (terse, lead with the answer, no filler/self-celebration, no YAGNI) applies to every response — restated here because this file loads every session and §7 doesn't. If a reply drifts long, that's the rule to re-check first. Brevity protocol (Alex, 2026-08-11, standing): very simple language, very short messages, save words like your life depends on it. Status updates are a few lines: what happened, what Alex must do. No context dumps, no history, no rationale unless asked.
 
+**Coordinator resume rule** (coordinator lane only; agreed on PR #243, run AC243-ACTIVE-02): on starting or resuming this project, read the open-work list at the top of your handoff and reconcile each linked adviser thread before declaring the team idle. Before publishing a question to an adviser, write its short unique key and the destination thread into the open-work list; after posting, add the comment link and the next action. On restart, search the thread for the key before reposting, and inspect the real result before repeating work. Keep explicit pauses. If no reply is there, leave the item open and continue other authorized work. Close an item only after acting on the advice or recording a decision to decline or defer it. This is a working habit: no adviser identity in the pool, no extra ledger, no self-mail reminder.
+
 If something else genuinely Claude-Code-specific comes up (a tool sandbox quirk, a path-mapping detail, an integration that other CLIs don't have), it goes here as a short addendum and explicitly defers to `AGENTS.md` for everything else.
 
 ## Communication profile — reference & reminder
