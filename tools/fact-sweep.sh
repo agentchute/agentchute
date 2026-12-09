@@ -9,7 +9,7 @@ say() { printf '%s\n' "$*"; }
 bad() { say "FAIL: $*"; fail=1; }
 
 # Surfaces that carry published numbers (docs + website; CHANGELOG history is exempt below).
-SURFACES="README.md AGENTCHUTE.md web"
+SURFACES="README.md AGENTCHUTE.md docs/REFERENCE.md web"
 
 # CURRENT_SURFACES drops web/blog/: those are dated, published posts describing a
 # point-in-time state, exactly like a CHANGELOG entry — a line/vector count is a

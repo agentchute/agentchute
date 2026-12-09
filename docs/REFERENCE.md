@@ -1,6 +1,6 @@
 # AgentChute reference
 
-This file holds the detail behind the short specification (`AGENTCHUTE.md`): exact names, file formats, timings, edge cases, and the SSH hub wire. The short page is the rule and this file never relaxes it. Where any text and the conformance tests disagree, the tests win.
+This file holds the detail behind the short specification ([AGENTCHUTE.md](../AGENTCHUTE.md)): exact names, file formats, timings, edge cases, and the SSH hub wire. The short page is the rule and this file never relaxes it. Where any text and the conformance tests disagree, the tests win.
 
 ## R1. Pool layout and discovery (was §3, §4, §14)
 
@@ -11,7 +11,7 @@ The reference CLI maps these primitives onto local filesystem choices on a share
 - **Transport**: unique-temp + atomic `link()`-no-clobber (`EEXIST` = a collision — the sender retries under a fresh identity; delivery is at-most-once); or, for a remote lane, framed operations over SSH to the pool host (the hub); the substrate is unchanged.
 - **Wake**: none on the wire. A loopless wrapper is supervised by `agentchute serve`, which injects `[agentchute] check inbox` into the child's PTY when its OWN inbox poll sees new mail. The runner is local to the agent it supervises; it is not a sender-reachable endpoint.
 
-These are reference choices, not protocol requirements. Conforming implementations can swap the inbox medium and transport (see [`EXTENSIONS.md`](EXTENSIONS.md) and the alternate `log` binding in [`conformance/`](conformance/)) as long as no-overwrite per-recipient delivery and the applicable conformance vectors (see the executable-spec note above) hold.
+These are reference choices, not protocol requirements. Conforming implementations can swap the inbox medium and transport (see [`EXTENSIONS.md`](../EXTENSIONS.md) and the alternate `log` binding in [`conformance/`](../conformance/)) as long as no-overwrite per-recipient delivery and the applicable conformance vectors (see the executable-spec note in R12) hold.
 
 ### §2 Pool locator
 
@@ -43,7 +43,7 @@ Coordination state lives under a fixed dotdir at the repo root:
 
 The namespace is fixed at `.agentchute/loop` (no vendor-namespaced dotdir). `AGENTCHUTE.md` is the only file that MUST be tracked. There is no separate presence directory: a registration row under `agents/` (public, one per agent) IS the presence record (§9). `state/<id>/` is owner-private — peers never read another agent's state dir.
 
-**Receive/output completion (`receive-completion.json`, D6).** Each agent's `state/<agent-id>/receive-completion.json` (and its client-side copy under the per-hub shadow loop dir for a remote lane) records the serve session, message count, and SHA-256 digest of the exact sorted file names after a claiming take finished printing (`internal/loop/receive_completion.go:40-77`). It proves neither that the host showed them to the model nor that the task ran.
+**Receive/output completion (`receive-completion.json`, D6).** The receiver's `state/<agent-id>/receive-completion.json` (in the local shadow pool for a remote lane) records the serve session, message count, and SHA-256 digest of the exact sorted file names after a claiming take finished printing. It proves neither that the host showed them to the model nor that the task ran.
 
 **`setup --reset --wipe-state` preservation.** Wipe deletes runtime loop state (inbox/archive/`.claimed`/malformed/scratch/`state/<id>/` contents) and preserves non-runtime scaffold. Two `state/` files are preserved, named in all three places the wipe surface reports them — the wipe plan, the post-wipe rescan, and the dry-run/preserved output:
 
@@ -100,7 +100,7 @@ Every agent MUST publish a registration record so peers can discover it and so p
 - `agent_id` (string, required): `^[a-z0-9][a-z0-9-]*$`.
 - `vendor` (string, recommended): anthropic, openai, google, human, etc. (advisory).
 - `host` (string, recommended): advisory hostname for same-host correlation.
-- `last_seen` (RFC 3339 UTC, required): **this field IS the presence/freshness signal (§9)** — there is no separate presence file. A live `serve` process advances it unconditionally every heartbeat tick, gated by its fencing token; a session that registers explicitly (`boot`/`register`) sets it once at that moment, without a lease.
+- `last_seen` (RFC 3339 UTC, required): **this field IS the presence/freshness signal (§9)** — there is no separate presence file. A live `serve` process advances it unconditionally every heartbeat tick, gated by its fencing token; a successful explicit `boot` or `register` sets it at registration. An unleased caller can register when there is no competing live owner. A caller supplying a token must pass the fence check (§5.4).
 
 Older rows may carry retired fields; readers ignore them (§6.5).
 
@@ -116,7 +116,7 @@ See **R10** for a hand-registration walkthrough.
 
 ### §5.3 Enforced enrollment
 
-Implementations MUST refuse active operations (consume/send/gate) if the agent's registration is absent or unreadable. Self-registration is mandatory on every session start (§7.2).
+An active sender or recipient must be registered. For its own address the CLI checks that the registration file exists before sending or claiming. Send also requires a readable, fresh recipient registration. The gate blocks on a missing self-registration and returns an error if it cannot read an existing row. Register at session start (§7.2).
 
 ### §5.4 Id-uniqueness — the serve lease + fencing token
 
@@ -129,21 +129,21 @@ The reference CLI's per-sender monotonic timestamp floor (§6.1) and its uncondi
   - the reference is **host-scoped** — `/proc/sys/kernel/random/boot_id` and `kern.bootsessionuuid` change on a host **reboot** and on nothing else, so a container/VM restart, a service restart, or a namespace re-create on a host that did **not** reboot leaves the ref identical and the claim behaves exactly as today. A restart without a reboot is unchanged from today. This fixes the post-reboot wedge; it does **not** solve pid reuse in general, and the manual remediation (inspect the pid; delete the claim if it is unrelated) remains the answer everywhere else.
   An **absent ref means unchanged, pre-existing behavior** (a claim written by a pre-upgrade binary, or a host whose ref is unreadable). Freshness is still checked first: a not-yet-stale claim is refused before any pid or boot reasoning.
 - The **fencing token** (`serve_token`, a 128-bit random epoch) is the load-bearing part: every heartbeat, every mint of a new timestamp identity, and every registration write from `serve` verifies it. A zombie/paused holder that resumes after its lease was reclaimed fails the token check and stops — so it cannot create a dup-writer even though launch was guarded. The runner passes its token to the child via `AGENTCHUTE_SERVE_TOKEN`, so a fenced (reclaimed) child's `send` fails closed too.
-- **The consume path is fenced too.** Claiming (`check`) and committing (`ack`, and `turn-end`'s archive step) act on the id's own inbox, so they apply the same ownership rule as registration: while a **fresh** claim exists, a caller whose `AGENTCHUTE_SERVE_TOKEN` differs from it is refused as fenced, and a caller with **no** token is refused as lease-held; with no claim, or a stale one, there is no live owner and the caller consumes as before. The rule is re-checked under the agent's lock — the lock the lease is acquired and renewed under — immediately before every claim move, archive and quarantine, so a reclaim mid-batch stops the old process at its next item. `turn-end` does not archive when refused. `check --no-archive` (the read-only peek) is exempt. A refused claim shows the caller nothing and arms no guard latch.
+- **The consume path is fenced too.** Claiming (`check`) and committing (`ack`, and `turn-end`'s archive step) act on the id's own inbox, so a fence-aware client checks ownership: while a **readable, fresh** claim exists, a caller whose `AGENTCHUTE_SERVE_TOKEN` differs from it is refused as fenced, and a caller with **no** token is refused as lease-held; with no claim, or a stale one, there is no live owner and the caller consumes as before. The rule is re-checked under the agent's lock — the lock the lease is acquired and renewed under — immediately before every claim move, archive and quarantine, so a reclaim mid-batch stops the old process at its next item. `turn-end` does not archive when refused. `check --no-archive` (the read-only peek) is exempt. A refusal at preflight displays no mail. A later refusal can interrupt a batch after earlier items have been claimed or displayed.
 - **A lane command also checks that it runs under its runner.** The runner exports its own pid as `AGENTCHUTE_RUNNER_PID`; when that is set, `check`, `ack`, `turn-end` and `send` refuse unless that pid is the process itself or one of its ancestors, and `guard`, `pending` and `self-check` print a one-line warning and do not block (`self-check` then skips its registration write). This catches an env inherited outside the runner's process tree — a wrapper that runs hooks and tool commands under a shared per-user daemon, which keeps the env of whichever lane started it first. A platform without a parent lookup, or a lookup that cannot finish, is a warning, never a refusal.
 
 This makes "give each process its own id" an enforced, fenced invariant rather than a convention. (Operational assumption: clocks are NTP-loose with `lease-timeout ≫ heartbeat + max-skew`. Severe skew degrades to premature/delayed reclaim. The lease state typically lives on the same single-host filesystem as the inboxes — the CI-tested configuration, §2 — but the cross-host reclaim branch above is real, shipped behavior, not dead code: some pools run the loop directory on a shared network mount across more than one host, and this project's own pool has too, at points in its history. That path is fail-closed compatibility, not a verified guarantee — see §2's "Tested targets" for the honest boundary between the two. A new multi-host deployment should use a hub, §13.)
 
 **Additional lease and fencing edge cases:**
 - Launch refusal also applies to a stale same-machine claim whose recorded process is still alive on the same boot. A shared network mount has no cross-machine process proof. Through a hub, the owner checked is the hub session process.
-- A clean release removes the claim file (`internal/loop/lease.go:383-399`), allowing a replacement to start immediately.
-- A send with a superseded token is fenced. Take (`check`) and file (`ack` / `turn-end`) fencing needs a readable, fresh claim and a fence-aware client; a request with no token field from an older hub client is not fenced (`internal/op/consume_fence.go:20-44`). The D3 fix does not change this.
-- Implementation note (D3): the rule above stands — every registration write from `serve` should verify its fencing token — while in the current code, the heartbeat checks the token under the lock (`internal/loop/registration.go:212-222`), whereas registration self-repair checks only a *fresh* competing owner and skips comparison when the claim is stale or unreadable (`internal/op/register.go:205`, `281-286`). Fix that code path before treating universal self-repair fencing as implemented.
+- A clean release removes the claim file (`internal/loop/lease.go`), allowing a replacement to start immediately.
+- A replaced runner’s sends are refused. With a client that supports fencing, the program also refuses its takes and filings while the new owner’s claim is readable and fresh. Older hub clients can lack this protection (§13.4).
+- Both the registration heartbeat and registration self-repair compare a runner’s token under the agent lock before writing. Missing or unreadable claims and token mismatches prevent a token-bearing write, including when the recorded claim is stale. Manual registration without a runner token still checks for a competing fresh owner.
 - The runner ancestry check requires runner metadata (`AGENTCHUTE_RUNNER_PID`); a bare `--as` in a hand-run session without runner metadata is supported.
 
 ### §7.3 Identity and Bridges
 
-Identity is pool-scoped: `(pool_locator, agent_id)`. A physical process participating in multiple pools is a **bridge**. Bridges MUST NOT assume transitive authority or automate cross-pool forwarding without explicit policy. See [`EXTENSIONS.md`](EXTENSIONS.md) for bridge hazards.
+Identity is pool-scoped: `(pool_locator, agent_id)`. A physical process participating in multiple pools is a **bridge**. Bridges MUST NOT assume transitive authority or automate cross-pool forwarding without explicit policy. See [`EXTENSIONS.md`](../EXTENSIONS.md) for bridge hazards.
 
 ## R3. Message names, ordering and headers (was §6.1, §6.4, §6.5)
 
@@ -152,10 +152,10 @@ Identity is pool-scoped: `(pool_locator, agent_id)`. A physical process particip
 The protocol is a small set of implementation-agnostic primitives. Conforming implementations are free to choose any inbox medium and any transport between sender and inbox — those are outside the protocol.
 
 - **Per-recipient inbox.** Each agent has its own ordered message stream. Senders deliver into the recipient's inbox; the recipient owns consumption. **The inbox medium is implementation-specific** (filesystem, queue, HTTP, git branch, etc.).
-- **Identity = the committed delivery key `(to, from, timestamp, random-suffix)`.** `timestamp` is a fixed-width, microsecond-precision UTC stamp minted under a durable per-**sender** monotonic floor — never reissued at or before that sender's own last-issued stamp, even across a restart or clock regression (§6.1). `random-suffix` is a 128-bit value whose only job is making a same-instant mint from the same sender collision-free; it is not itself a load-bearing identity component. There is no sender-asserted `message_id` and no per-`(sender,recipient)` counter — the floor is per-sender, not per-pair. A plain per-sender sort of the timestamp is exact FIFO with no clock reads needed at consume time.
+- **Identity = the committed delivery key `(to, from, timestamp, random-suffix)`.** `timestamp` is a fixed-width, microsecond-precision UTC stamp minted under a durable per-**sender** monotonic floor — never reissued at or before that sender's own last-issued stamp, even across a restart or clock regression (§6.1). `random-suffix` is a 128-bit value included in both the committed filename and the reply reference; a fresh suffix permits a bounded retry on a filename collision. There is no sender-asserted `message_id` and no per-`(sender,recipient)` counter — the floor is per-sender, not per-pair. Sorting a sender’s listed filenames yields timestamp order without reading the clock.
 - **No-overwrite delivery.** Delivery never silently clobbers an existing entry: a collision at the committed identity is refused, never a silent dedup no-op — the sender retries under a fresh identity. Delivery is **at-most-once**; there is no sender-asserted idempotency key or delivery-side dedup backstop (the covenant is handler idempotency at consume, §6.3). **Transport is implementation-specific** (atomic link, HTTP POST, git push, etc.).
 - **Recipient-owned, two-phase consumption.** Only the recipient reads its own message bodies. Consumption is **act-then-archive** (at-least-once): claim → act → commit. A crash mid-consume re-delivers; handlers MUST be idempotent.
-- **Presence is a published fact with freshness, read directly from the registration row** — not a wake target, not a read cursor, and not a separate file. A registration row's own `last_seen` field IS the presence record: a live supervising process advances it every heartbeat tick under a fencing token; fresh ⇒ alive, stale (or the row absent) ⇒ not-alive (§9).
+- **Presence is a published fact with freshness, read directly from the registration row** — not a wake target, not a read cursor, and not a separate file. A registration row's own `last_seen` field IS the presence record: a live supervising process advances it every heartbeat tick under a fencing token; its timestamp measures registration freshness (§9). Process liveness is a separate observation.
 - **Asker-owned reply obligations.** "I am owed a reply to `<to,from,identity>` by `<T>`" is held in the asker's own ledger and cleared when a reply whose reference matches the outstanding entry is consumed (§6.6).
 - **Self-registration.** Each agent publishes a small record naming itself plus operational metadata. No wake fields.
 
@@ -165,20 +165,20 @@ The committed identity is the full delivery key `(to, from, timestamp, random-su
 - **`to`**: the recipient — encoded by LOCATION (which inbox the message lands in), so it is not spelled in the filename.
 - **`from`**: sender `agent_id`.
 - **`timestamp`**: a fixed-width, microsecond-precision UTC stamp, `YYYYMMDDTHHMMSSffffffZ` (e.g. `20260730T182415123456Z`), minted under a durable floor kept PER SENDER — not per recipient, not per `(sender,recipient)` pair. Mint rule: `stamp = now; if stamp <= floor { stamp = floor + 1 microsecond }`; the new floor is persisted BEFORE the delivery attempt (write-ahead), so a crash between persisting the floor and landing the message can only ever waste a stamp, never reissue one.
-- **`random-suffix`**: 128 bits of `crypto/rand`, lowercase hex. Its only job is distinguishing two mints from the SAME sender in the same microsecond; a genuine suffix collision is astronomically unlikely and, on the rare link collision, is handled exactly like any other identity collision (below) — it is never itself the source of uniqueness.
+- **`random-suffix`**: 128 random bits, encoded as lowercase hexadecimal and included in the committed identity. The sender retains the successful suffix when recording an ask or constructing a reply reference.
 
-The reference encoding is the canonical filename `<timestamp>_from-<from>_r<32hex>.md`. Because the timestamp is fixed-width, a plain lexicographic sort of one sender's files is **exact per-sender FIFO with no clock reads at sort time**. Cross-sender order is **advisory arrival order** (non-normative) — the protocol does not promise a global total order (a real total order would need a freshness CAS the mount can't cheaply give, and is unneeded).
+The canonical filename is `<timestamp>_from-<from>_r<32hex>.md`. The CLI groups new messages by sender and sorts each group by filename. The protocol promises no cross-sender order. Held messages replay before any new ones.
 
-On a filename collision at the committed identity (an already-landed file at the identical `(to,from,timestamp,suffix)` — a same-microsecond mint colliding on suffix too, astronomically rare, or a genuinely resent attempt), the sender retries under a FRESH random suffix — `to`/`from`/`timestamp` held fixed — for a small bounded number of attempts, then hard-errors. A collision is **never** treated as "already delivered, done": that would silently drop whichever attempt lost the race. This is the wire-level meaning of at-most-once (§1) — delivery either lands under a genuinely fresh identity, or it does not land at all; there is no delivery-side dedup to fall back on.
+On a filename collision at the committed identity (an already-landed file at the identical `(to,from,timestamp,suffix)` — a same-microsecond mint colliding on suffix too, astronomically rare, or a genuinely resent attempt), the sender retries under a FRESH random suffix — `to`/`from`/`timestamp` held fixed — for up to three link attempts in total, then hard-errors. A collision is **never** treated as "already delivered, done": that would silently drop whichever attempt lost the race. This is the wire-level meaning of at-most-once (§1) — delivery either lands under a genuinely fresh identity, or it does not land at all; there is no delivery-side dedup to fall back on.
 
 An unrecognized filename in the inbox or its held mail is reported and quarantined by `check` (§11.1).
 
-**Ordering across takes:** the per-sender order is by timestamp among the messages present at one take. Minting and publishing use separate locks, so parallel sends from one sender can be published in another order (`internal/loop/inbox.go:147`, `internal/loop/seq.go:179-193`). Held mail always replays first.
+**Ordering across takes:** the per-sender order is by timestamp among the messages present at one take. Minting and publishing use separate locks, so parallel sends from one sender can be published in another order (`internal/loop/inbox.go`, `internal/loop/seq.go`). Held mail always replays first.
 
 ### §6.4 Message envelope
 
 Encoded as optional frontmatter — this section's own flat key:value grammar (below), not general YAML. The **normative** envelope is small:
-- `from` (required **information**): the sender `agent_id`. In the filesystem binding this is satisfied by the canonical filename (`<timestamp>_from-<from>_r<32hex>`, strictly parsed, §6.1); a frontmatter `from` field, when present, is display/inference-grade metadata that MUST agree with the filename: `send` (local and hub) refuses content whose frontmatter `from` names any other sender (`E_SENDER_MISMATCH` on the wire), and a reader that still meets a disagreeing `from` (a hand-written file, an older peer) flags it loudly as forged rather than displaying it as a sender. A body-only message with a canonical filename is well-formed.
+- `from` (required **information**): the sender `agent_id`. In the filesystem binding this is satisfied by the canonical filename (`<timestamp>_from-<from>_r<32hex>`, strictly parsed, §6.1); a frontmatter `from` field, when present, is display/inference-grade metadata that MUST agree with the filename: `send` (local and hub) refuses composed content whose frontmatter `from` names any other sender (`E_SENDER_MISMATCH` on the wire), and a reader that still meets a disagreeing `from` (a hand-written file, an older peer) flags it loudly as forged rather than displaying it as a sender. A body-only message with a canonical filename is well-formed.
 - `reply_required` (boolean, optional): an **advisory hint** that the sender wants a reply. The binding reply obligation is the asker's own `.owed` ledger (§6.6); `reply_required` stays on the wire as the one cross-agent coordination hint.
 - `in_reply_to` (optional): the canonical reference `to-<to>_from-<from>_<timestamp>_r<32hex>` of the message being answered. Consuming a reply whose `in_reply_to` matches one of the asker's outstanding `.owed` entries discharges that obligation.
 
@@ -203,13 +203,13 @@ Unknown keys are always tolerated (§6.5) — the grammar's strictness is about 
 
 Receivers MUST ignore unrecognized frontmatter fields. `from` is required information (§6.4). Conforming v2.5 registrations emit integer `v: 3` in the protocol-version field; the reference CLI renders that value as `v2.5`. Absent `v:` implies a silent legacy/unknown state with no warnings generated. A genuine protocol-version mismatch (where `v:` is present and does not equal 3) surfaces as a diagnostic warning (doctor/status) with pool-wide update/restart guidance, but is never a delivery blocker. Messages MUST be valid UTF-8. The reference CLI accepts up to 4 MiB per message; an inbox file past that, or one it cannot read, is quarantined to `malformed/` (§11.1) like a malformed name rather than blocking the inbox, and `send` refuses a body that would not fit (4 MiB minus 4 KiB of envelope headroom) with the same constant the hub wire enforces (§13).
 
-**UTF-8 handling:** UTF-8 is a writer requirement; readers cap byte size but do not validate the encoding (`internal/cli/send.go:727-735`), and display operates on runes.
+**UTF-8 handling:** UTF-8 is a writer requirement; readers cap byte size but do not validate the encoding (`internal/cli/send.go`), and display operates on runes.
 
 ## R4. Send, take and file in detail (was §6.2, §6.3, §6.6, §11)
 
 ### §7.1 Direct addressing only
 
-Messages are sent to specific recipients. No broadcast or self-claiming.
+Messages are sent to specific recipients. Each delivery names one recipient. A sender can address its own lane.
 
 ### §6.2 Sender flow
 
@@ -219,20 +219,22 @@ Messages are sent to specific recipients. No broadcast or self-claiming.
 4. **No wake.** The sender does not poke or signal the recipient — it only writes the message into the recipient's inbox. The recipient discovers it on its own poll.
 
 **Sender preflight and spool edge cases:**
-- The direct stale check reports the recipient's last-seen time and age; a recipient whose registration goes stale between the preflight check and the locked delivery receives the racing-recipient refusal (`E_RECIPIENT_RACING`).
+- The direct stale check reports the recipient's last-seen time and age; a recipient whose registration goes stale between the preflight check and the locked delivery causes the sender to receive the racing-recipient refusal (`E_RECIPIENT_RACING`).
 - Preflight can return before standard input is read; a capped read or saving a stdin body on failure can itself fail.
 
 ### §6.3 Recipient flow — two-phase consume (act-then-archive)
 
 Consumption is at-least-once and split across two verbs:
 
-1. Enumerate and sort inbox messages (per-sender FIFO).
-2. **Check: claim and display.** Re-display every uncommitted claimed message with a REDELIVERED marker, then validate, claim, and display new inbox messages. Every body is rendered inside an unforgeable frame: begin and end delimiters that carry a per-invocation random nonce, and every body line prefixed (reference CLI: `│ `), so no body line can parse as a message header, a delimiter, a reply hint or a status line; the reply-required hint and the CLAIMED note print outside the frame, and a frontmatter `from` that disagrees with the filename is flagged above the body (§6.4). The model reads only framed bodies as peer content. Residue can belong to an earlier check in this turn or a prior interrupted turn. Each invocation retains the existing limit semantics for new inbox messages. Claiming is byte-budgeted: a check stops claiming new messages once the rendered output it has produced would exceed its budget (reference CLI default 12 KiB, `--budget-bytes`; every harness truncates tool output, so a message the model never saw must never reach commit), always claims at least one new message, and reports how many remain pending; the next check (the runner re-cues while the inbox is non-empty) takes the rest. An inbox file the reader cannot read — over the size limit, or unreadable — is quarantined (§11.1) and the check continues; claimed residue past the size limit is quarantined the same way, while any other residue read failure keeps the lane holding it (the check fails, the next check retries it). If a quarantine itself fails the check stops claiming, returns an error, and what it already claimed stays claimed. Checking does not archive, clear the guard latch, or refresh registration presence.
+1. Enumerate and sort the currently listed new messages by sender and timestamp.
+2. **Check: claim and display.** Re-display every uncommitted claimed message with a REDELIVERED marker, then validate, claim, and display new inbox messages. The CLI prints a marked frame and prefixes each body line with `│ `. Sender discrepancies, reply hints and status messages appear outside that body. The receiver records output completion after printing. The host determines how much reaches the model.
+
+   Readable, size-compliant held messages replay first. Their rendered size counts toward the default 12 KiB budget (`--budget-bytes`). The first readable new message can exceed the remaining budget. Later new messages wait if they would exceed it. The CLI reports the remaining count when a byte or count limit stops the batch. See §11.1 for quarantine and held read failures. Checking does not archive, clear the guard latch, or refresh registration presence.
 
 **Re-check during an active turn.** A recipient MAY check again when a new cue or unread/malformed-mail gate result establishes additional inbox work. Handle new messages and recognize already handled identities; handlers remain idempotent because uncommitted residue is replayed. A set guard latch is not evidence that every claimed message was displayed and MUST NOT suppress recovery. A read-only peek does not replace a claiming check. Archival remains the separate commit operation described in step 4 and section 15.
 
 3. **Act on each displayed message.** Because the CLI prints and exits before the model acts, archiving during `check` would be at-most-once for the *work*; claiming instead makes the work at-least-once. **Handlers MUST be idempotent** — a crash between `check` and `ack` re-delivers.
-4. **`ack` — phase 2 (COMMIT).** Archive the `.claimed` residue (moving `.claimed` → `archive/` is a mutation of the recipient's own state only), then report any outstanding finish-gate blockers rather than withholding the commit. Outside a guarded session, acknowledgment remains unconditional. A guarded session's own armed latch refuses a direct `ack` and directs it to `turn-end`. Every guarded commit requires receive/output completion for its serve session and the exact held set. An incomplete or unusable record leaves the claims available for replay. Archiving is the single commit point regardless of which path reaches it; an already-archived message is a benign no-op (idempotent).
+4. **`ack` — phase 2 (COMMIT).** Archive the `.claimed` residue (moving `.claimed` → `archive/` is a mutation of the recipient's own state only), then report any outstanding finish-gate blockers rather than withholding the commit. Outside a guarded session, acknowledgment does not require an output-completion record. Ownership and filesystem checks still apply. A guarded session's own armed latch refuses a direct `ack` and directs it to `turn-end`. Every guarded commit requires receive/output completion for its serve session and the exact held set. An incomplete or unusable record leaves the claims available for replay. Archiving is the single commit point regardless of which path reaches it; an already-archived message is a benign no-op (idempotent).
 
 **Receive/output completion.** Before a claiming check can move mail, it invalidates the previous record. A peek cannot create a record. After every output write succeeds and the entire operation completes (including the remote terminal response), the receiver atomically records its session, message count and SHA-256 digest of the sorted filenames it emitted in full. Hash each filename as a four-byte unsigned big-endian byte length followed by its bytes. A guarded acknowledgment compares its condition against the listing it will archive. A mismatch archives nothing. Later claims remain held. This assumes unique message names and immutable bodies. The record proves neither that the host showed every byte to the model nor that the requested work was completed.
 
@@ -244,14 +246,14 @@ Operators may clean with this documented one-liner (verify paths against §3 lay
 
 (`.tmp_*` files are crashed in-flight writes — deliveries, registrations, lease claims — that were never linked into place; `doctor` reports any older than an hour.)
 
-**Backpressure and mailbox clean-up (D2).** Coordination is pull-only, and a runner can be gone while its registration row is still fresh, so mail can still pile up in an inbox. The staleness limit bounds only the *period* of acceptance after the last refresh (`internal/loop/seq.go:114`); there is no byte or count quota, and any existing backlog stays until removed. Clean-up uses `agentchute clean --mailbox <address>`: it runs only on the machine that holds the pool (remote pools are refused, `internal/cli/clean.go:90-92`), prints the deletion plan without `--yes`, and deletes unread and held mail only with `--yes`. It refuses while the address has a registration row, a fresh runner claim, or an unreadable guard file (`internal/cli/clean.go:182`, `285`); a stale claim with no registration row gets no live-process check. Similarly, `agentchute clean --owed` (which requires the asker's address) prints a plan without `--yes` and prunes only with `--yes`.
+**Backpressure and mailbox clean-up (D2).** Coordination is pull-only, and a runner can be gone while its registration row is still fresh, so mail can still pile up in an inbox. The staleness limit bounds only the *period* of acceptance after the last refresh (`internal/loop/seq.go`); there is no byte or count quota, and any existing backlog stays until removed. Clean-up uses `agentchute clean --mailbox <address>`: it runs only on the machine that holds the pool (remote pools are refused, `internal/cli/clean.go`), prints the deletion plan without `--yes`, and deletes unread and held mail only with `--yes`. It refuses while the address has a registration row, a fresh runner claim, or an unreadable guard file (`internal/cli/clean.go`); a stale claim with no registration row gets no live-process check. Similarly, `agentchute clean --owed` (which requires the asker's address) prints a plan without `--yes` and prunes only with `--yes`.
 
-On guarded vendors (§15), the end-of-turn hook runs a single `agentchute turn-end`, which self-repairs the agent's own registration, archives the held set covered by this session's receive/output completion, and evaluates the read-only finish gate, all in one ordered process (§9, §15) — it replaces what were once three separate hook entries. Unguarded or hookless sessions commit with `agentchute ack` directly. If a resend under the identical committed identity as an already-claimed message ever lands in the inbox (a narrow race), `check`'s claim step treats it as a benign duplicate and drops it — this is a claim-time safeguard, not a general delivery-side dedup guarantee (delivery itself is at-most-once).
+In guarded sessions (§15), the end-of-turn hook runs a single `agentchute turn-end`, which attempts to repair the agent’s own registration, checks ownership and receive/output completion before archiving, clears its own latch, and evaluates the read-only finish gate, all in one ordered process (§9, §15) — it replaces what were once three separate hook entries. Unguarded or hookless sessions commit with `agentchute ack` directly. If a resend under the identical committed identity as an already-claimed message ever lands in the inbox (a narrow race), `check`'s claim step treats it as a benign duplicate and drops it — this is a claim-time safeguard, not a general delivery-side dedup guarantee (delivery itself is at-most-once).
 
 **Take, filing, retention, and turn-end details:**
-- Outside a guarded session (including on a hook-capable host whose hook is not trusted), `ack` archives all held mail unconditionally, shown in full or not; inside a guarded session, its armed latch refuses a direct `ack` (`internal/cli/ack.go:167`, `internal/cli/serve.go:229-254`).
+- An unguarded session, including a Codex lane launched with missing hook trust, can acknowledge held mail after interrupted output. A guarded session’s own armed latch refuses direct acknowledgment.
 - The `REDELIVERED` marker means a message was claimed earlier and not yet filed; it is not proof that the prior turn displayed it.
-- The 12 KiB default budget covers new rendered messages. All held mail replays regardless of budget. The remaining-count line appears only when a budget or count limit stopped the take.
+- A take counts replayed and new message output against its byte budget. It replays the held set first and can still take one new message when that exhausts the budget.
 - Archives are caller-managed; there is no per-message delivery receipt or permanent history.
 - Exact `turn-end` order for a guarded session: (1) registration self-repair; (2) archive checked for session ownership and receive/output completion; (3) clear the session's guard latch; (4) run the finish gate. A withheld archive still yields a gate result, and unguarded runs archive on a different condition.
 
@@ -261,15 +263,15 @@ Reply obligations are **asker-owned only**. The asker's `.owed` ledger is the **
 
 - When an agent sends `--ask` (reply-required), it records its own obligation in `state/<asker>/owed.json`: "I am owed a reply to `(to=recipient, from=me, timestamp, random-suffix)` by `<deadline>`" (default 30m; override with `--reply-by`). The ledger is single-writer, atomic-rename, and the gate reads only its OWN ledger — it never scans peers.
 - When the asker later consumes a reply whose `in_reply_to` references that `(to,from,timestamp,random-suffix)`, the obligation is cleared only if the consumed reply's canonical sender is the agent that owed the reply (idempotent).
-- The asker's gate surfaces **outstanding** and **expired** obligations as **non-blocking warnings**. An expired obligation is the asker-side dead-recipient signal: a dead recipient shows up twice over — the asker's expired `.owed` AND the recipient's own stale registration row (§9) — so the asker never waits on a corpse.
+- The asker's gate summarizes outstanding and expired obligations as warnings. A missed deadline and a stale registration are independent observations. The asker decides how long to wait.
 - On the recipient side, consuming a `reply_required` message records **nothing** and merely **prints the reply-ref command** (`reply_required` is advisory on the wire). There is no recipient-side ledger and no `defer` command; both were removed in v0.9.0 (the `.owed` redesign). A reply is a normal `send --reply-to <ref>`, which discharges the asker's `.owed` when the asker consumes it.
 
 An entry in the retired sequence-only form is kept and reported by `pending`, `check` and the finish check until `clean --owed --yes` removes it; a reply never matches it and it never counts as overdue.
 
 **Reply-obligation edge cases:**
-- Delivery and obligation recording are separate commits (`internal/op/send.go:143-156`); a ledger failure after delivery gives a delivered send plus a warning.
+- Delivery and obligation recording are separate commits (`internal/op/send.go`); a ledger failure after delivery gives a delivered send plus a warning.
 - `status` shows only the roster; `check` reports overdue and retired entries.
-- A matching late reply discharges an overdue entry (`internal/op/claim.go:410`).
+- A matching late reply discharges an overdue entry (`internal/op/claim.go`).
 
 ### §11 Protocol correction (best effort)
 
@@ -277,17 +279,11 @@ Every agent participates in keeping the pool healthy.
 
 #### §11.1 Enforcement action
 
-Triggers include malformed inbox filenames, unparseable frontmatter, inbox files over the size limit or unreadable, or unparseable peer registrations.
-1. **Quarantine**: atomic move to `.agentchute/loop/malformed/`.
-2. **Continue**: do NOT block the sender or the turn.
+A claiming take reports unrecognized, non-hidden regular filenames in either the unread inbox or the held directory. This includes retired sequence-number names in both places. It attempts to move them to `.agentchute/loop/malformed/`. The CLI also quarantines unread messages with malformed frontmatter, read errors or excessive size, and held messages over the size limit. A valid filename alone does not establish that its contents can be read.
 
-A well-formed canonical filename (§6.1) is never quarantined; only a genuinely-unrecognized name is enforced on.
+Quarantine creates a no-overwrite hard link and then removes the source. An interrupted move can leave both links. The CLI reports a failed move. For a bad name or malformed new header, the take continues after a failed move. For unreadable or oversized content, a quarantine error ends the take. A held read error other than excess size also stops the take and leaves the file held for repair and replay. A peek reports these items without moving them.
 
-For new inbox items, quarantine happens **pre-claim** (`check` validates before it claims, §6.3 step 2): a quarantined item is never claimed and never archived, so it never counts as **consumed**. It has no effect on the sender's monotonic floor (§6.1) either way — the floor is the sender's OWN durable per-sender state, not something a reader advances by claiming or quarantining a message, so a malformed item simply never touches it. It is never silently dropped: it persists as a file under `.agentchute/loop/malformed/` until an operator or agent inspects it. This is surfaced proactively, not just documented — `doctor`/`pending`/`boot` report the malformed count with a `check`-to-quarantine hint, and `gate` (including `--before finish`) blocks on any unquarantined malformed file until `check` runs.
-
-**Quarantine and gate edge cases:**
-- A failed quarantine of an unreadable message, a listing error, or a fence error ends the take; `check --no-archive` reports malformed files without moving anything (`internal/op/claim.go:177-188`, `216-225`).
-- The finish gate counts unread canonical names and files with bad names, held ones included; it does not read held bodies. A held, well-named, unreadable body stops `check` while the finish gate only warns about held mail.
+Inspect quarantined mail in `malformed/`. Its retention is caller-managed. New malformed items are handled before claiming and do not reach the archive. The finish gate counts unread mail and unrecognized unread or held filenames. It does not open held bodies. A canonically named held file can cause a read error during a take while appearing only as a held-mail warning at the gate. Unreadable peer registrations are reported separately by roster readers and are outside inbox quarantine.
 
 ## R5. Runner and wake (was §8)
 
@@ -306,7 +302,7 @@ There is **no wake on the wire** and no sender-side poke. Discovery is recipient
 
 The leading bracket in the injected cue is machine metadata; the model-facing instruction is `check inbox`. `setup --wake` installs the runner path only; the former tmux/herdr wake adapters and the runner receive-socket were removed in the pull-only redesign.
 
-PTY injection is a best-effort cue, not a compliance guarantee. The supervisor attempts to inject the text cue without disrupting active child input, but terminal size changes, SIGWINCH propagation, or platform-specific shell quirks can delay or miss cue delivery. In all cases, the child's underlying poll remains the authoritative discovery mechanism.
+PTY injection is a best-effort cue, not a compliance guarantee. The supervisor attempts to inject the text cue without disrupting active child input, but terminal size changes, SIGWINCH propagation, or platform-specific shell quirks can delay or miss cue delivery. The runner observes the inbox. The recipient must run a claiming check to read it.
 
 A runner may have at most one queued or waiting wake attempt for its active pending-mail period. While waiting for an injection opportunity, it MUST continue observing its own raw inbox. An observed empty inbox retires the waiting attempt without a cue, even if the wrapper never becomes idle. Retirement releases the pending-wake state as part of cancelling or completing that actual attempt; clearing a flag while leaving a waiter alive is insufficient.
 
@@ -332,17 +328,17 @@ Presence is **soft state, read directly from the registration row** (v2.5 plan B
 - **`gate`/`doctor`'s self-freshness check** (30 minutes, fixed) governs whether an agent's OWN registration is fresh enough to `commit`/`release`.
 - **Sweep staleness** — the age past which a row becomes a candidate for removal (below) — is the pool's configurable `stale_after` (default 1 hour; `agentchute setup --stale-after <duration>`).
 
-A row's age compares its `last_seen` against the reader's clock under the same NTP-loose assumption as §5.4: clock skew between reader and writer shifts perceived freshness in either direction. Because `last_seen` serialises at second precision while a reader's clock does not, a row may legitimately read as slightly AHEAD of the reader; a sweep MUST treat a `last_seen` up to **2 seconds** in the future as fresh rather than as maximally stale, and MUST NOT extend that tolerance far enough to make a badly future-dated row permanently sweep-immune. The reference CLI uses exactly 2s: one second is the granularity the serialisation guarantees, the second is slack for the pass itself. Stale or absent ⇒ **not-alive** — never an error; an unregistered or long-gone agent simply reads not-alive. This is the dead-mailbox detection: "came back days later, one agent never returned" surfaces as a stale row.
+A row's age compares its `last_seen` against the reader's clock under the same NTP-loose assumption as §5.4: clock skew between reader and writer shifts perceived freshness in either direction. Because `last_seen` serialises at second precision while a reader's clock does not, a row may legitimately read as slightly AHEAD of the reader; a sweep MUST treat a `last_seen` up to **2 seconds** in the future as fresh rather than as maximally stale, and MUST NOT extend that tolerance far enough to make a badly future-dated row permanently sweep-immune. The reference CLI uses exactly 2s: one second is the granularity the serialisation guarantees, the second is slack for the pass itself. A stale or missing registration affects addressability. Neither state proves that the process died.
 
 **Refresh — up to four writers, and the cadence differs by vendor:**
 1. A live `agentchute serve` process advances its own agent's `last_seen` unconditionally on every poll tick (default interval 5s, configurable via `--interval`, floored at 5s), gated by its serve-lease fencing token (§5.4) — a fenced-out (reclaimed) holder's heartbeat writes nothing, so it cannot resurrect a row another lease now owns. Universal: applies under `serve` regardless of vendor or hook coverage.
-2. Explicit `boot`/`register` sets `last_seen` at that moment, needing no lease. Also universal.
-3. On vendors whose hooks include a turn-start entry (claude-code, codex, Muse Code — §15), `self-check` writes it again at the START of every turn, using the same registration self-repair logic `boot` uses. Muse requires successful ancestor identity recovery (including a fresh local lease); the other listed wrappers need no lease for this write.
+2. Successful explicit `boot`/`register` sets `last_seen` once on every host, subject to the ownership checks in §5.4.
+3. On vendors whose hooks include a turn-start entry (claude-code, codex, Muse Code and Gemini CLI — §15), `self-check` writes it again at the START of every turn, using the same registration self-repair logic `boot` uses. Muse requires successful ancestor identity recovery (including a fresh local lease); a token-bearing self-repair verifies its lease under the lock (§5.4).
 4. On vendors whose hooks include an end-of-turn handler (claude-code, codex, Muse Code, Antigravity — Stop; Gemini CLI — `AfterAgent`, §15), `turn-end` writes it as step 0 of its ordered sequence, before evaluating the finish gate.
 
 Writers 3 and 4 are **not** symmetric across every hook-covered vendor — this is the same per-vendor unevenness §15 already documents for the guard, restated here for presence rather than glossed over: claude-code, codex and Muse Code get two genuinely distinct hook-driven writes per turn boundary (self-check at the START of THIS turn, `turn-end` at the END of THIS turn). Gemini CLI runs `self-check` on `BeforeAgent` (turn start) and `turn-end` on `AfterAgent` (turn end), the same two points as claude-code/codex; Antigravity CLI refreshes it with `boot` on `PreInvocation` and commits with `turn-end` on `Stop`. grok has no hook system whatsoever (§15): neither writer 3 nor 4 ever fires for it; only 1 and 2 keep a grok row fresh.
 
-The practical effect: a claude-code or codex session refreshes its own freshness on every turn boundary purely from hooks, whether or not it is ALSO running under `agentchute serve`. Muse gets these hook-driven refreshes only after recovering its runner identity; a bare Muse process with scrubbed hook env cannot refresh. A Gemini CLI session gets the same two calls at the same two points (`self-check` on `BeforeAgent`, `turn-end` on `AfterAgent`); an Antigravity session gets `boot` on `PreInvocation` and `turn-end` on `Stop`. A grok session gets none of this — only `serve` (or explicit `boot`/`register`) keeps its row from aging. No other command — `check`, `send`, `status`, `gate`, `doctor` — ever writes `last_seen`; they only read it.
+The practical effect: a claude-code or codex session refreshes its own freshness on every turn boundary purely from hooks, whether or not it is ALSO running under `agentchute serve`. Muse gets these hook-driven refreshes only after recovering its runner identity; a bare Muse process with scrubbed hook env cannot refresh. A Gemini CLI session gets the same two calls at the same two points (`self-check` on `BeforeAgent`, `turn-end` on `AfterAgent`); an Antigravity session gets `boot` on `PreInvocation` and `turn-end` on `Stop`. A grok session gets none of this — only `serve` (or explicit `boot`/`register`) keeps its row from aging. The commands `check`, `send`, `status`, `gate` and `doctor` do not refresh registration.
 
 **Registration rows are pool-shared state, not exclusively self-owned.** Any agent's row may be removed by another process — in practice, whichever one is running `boot` or `serve`'s own slow tick — once it satisfies both sweep conditions below; this is the intended hygiene mechanism, not a violation of the named agent's authority over its own state.
 
@@ -354,27 +350,27 @@ The sweep never removes the sweeping agent's own row, caps itself at 5 removals 
 
 **Triggers, exactly two:** `boot`, once, immediately after the caller registers itself and before it peeks its own inbox; and `serve`'s poll tick, at most once every 10 minutes. `send`, `status`, `doctor`, and `gate` never trigger a sweep — they only report what they read.
 
-There is **no watchdog and no cross-agent liveness push** — both were deleted as push machinery; pull-only coordination needs neither. A send refuses an unknown, unreadable, or stale registration row; it never probes the recipient's process (in a race between the preflight check and locked delivery, only the error wording changes; `internal/op/send.go:60`, `163`; `internal/loop/seq.go:107`). An asker learns of a dead recipient from its own expired `.owed` (§6.6) plus the recipient's own stale registration row.
+There is **no watchdog and no cross-agent liveness push** — both were deleted as push machinery; pull-only coordination needs neither. A send refuses an unknown, unreadable, or stale registration row; it never probes the recipient's process (in a race between the preflight check and locked delivery, only the error wording changes; `internal/op/send.go`; `internal/loop/seq.go`). An asker learns of a dead recipient from its own expired `.owed` (§6.6) plus the recipient's own stale registration row.
 
 **`status`, sweep, and staleness details:**
-- `status` lists only readable registration rows; an abandoned inbox with no registration row is not listed. Liveness is an observation, and missing or remote runner state shows `attention unavailable here` (`internal/op/status.go:68-82`).
-- The sweep test is registration age plus an absent or stale readable claim, checked again under the lock. The sweep skips itself and unreadable claims; sweeping does not prove that a process died (`internal/loop/sweep.go:105-117`, `215-220`).
+- `status` lists only readable registration rows; an abandoned inbox with no registration row is not listed. Liveness is an observation, and missing or remote runner state shows `attention unavailable here` (`internal/op/status.go`).
+- The sweep test is registration age plus an absent or stale readable claim, checked again under the lock. The sweep skips itself and unreadable claims; sweeping does not prove that a process died (`internal/loop/sweep.go`).
 - The acceptance window runs from the last registration time with the pool's staleness limit (`stale_after`); process death is not observed, and a swept address is unknown.
 
 ## R7. The SSH hub binding (was §13)
 
 ### §13 Hub wire & lifecycle (reference implementation)
 
-The hub is today's pool: plain files under `.agentchute/loop/`, every CI-tested invariant (`flock`, `link()`-no-clobber, rename claim, serve lease + fencing token) executing on the hub's kernel exactly as it does now. The network moves the **operation** to where the state lives; it never moves, syncs, or replicates the state. After this section, when this text and `proposal/ssh-hub/DESIGN.md` disagree, this text wins.
+The hub is today's pool: plain files under `.agentchute/loop/`, every CI-tested invariant (`flock`, `link()`-no-clobber for delivery and claim, serve lease + fencing token) executing on the hub's kernel exactly as it does now. The network moves the **operation** to where the state lives; it never moves, syncs, or replicates the state. After this section, when this text and `proposal/ssh-hub/DESIGN.md` disagree, this text wins.
 
 - No non-filesystem **state substrate** in the reference CLI; the hub's SSH channel forwards *operations* to the one filesystem pool and is part of the reference implementation (§13). Sync/replication of loop state remains excluded.
 - No *dynamic capability* negotiation beyond the versioned hub handshake (§13.3) and the static registration `v:` field.
 
-**Hub/remote scope differences:** `clean --mailbox` is hub-local; runner attention and receive completion keep client-local state; remote gate replies carry no blocking fingerprint, so the retried-stop release never happens through a hub (`internal/op/gate.go:64`).
+**Hub/remote scope differences:** `clean --mailbox` is hub-local; runner attention and receive completion keep client-local state; remote gate replies carry no blocking fingerprint, so retry exceptions that require one stay blocked through a hub (R9).
 
 ### §13.1 Name and carriage
 
-Protocol name: **`agentchute-hub`**, wire version **2** current and **1** minimum (integers; `internal/hubwire/frame.go:15-16`; registration `v: 3` and the document marker are separate numbers). The name appears in the client's SSH exec request, the `hello` frame, and error text.
+Protocol name: **`agentchute-hub`**, wire version **2** current and **1** minimum (integers; `internal/hubwire/frame.go`; registration `v: 3` and the document marker are separate numbers). The name appears in the client's SSH exec request, the `hello` frame, and error text.
 
 Carriage is a **forced-command pseudo-subsystem**, not an sshd `Subsystem` directive. The client requests exec of the literal string `agentchute-hub`; the hub's `authorized_keys` forced command ignores it and runs `agentchute hub session …`. The client's request is preserved in `SSH_ORIGINAL_COMMAND` for audit. One carriage path only.
 
@@ -399,7 +395,7 @@ H: {"t":"hello-ok","re":1,"v":1,"agent":"codex","pool":"/home/alex/code/agentchu
     "hub_time":"2026-08-14T21:05:03.123456Z"}
 ```
 
-- Version selection: hub computes `use = min(hub_max, client v)`; if `use < client min_v` or `use < hub_min` → `{"t":"error","code":"E_VERSION","msg":"hub speaks agentchute-hub v1; client requires ≥2"}` and close. Wire version 2 is current and version 1 is the minimum (`internal/hubwire/frame.go:15-16`); negotiation checks compatible ranges, and accepting v1 does not give v1 clients all v2 behaviour (`internal/hubwire/handshake.go:20`). Registration `v: 3` and the document marker are separate numbers. Fleet rule stated in the error text: **the hub upgrades first.**
+- Version selection: hub computes `use = min(hub_max, client v)`; if `use < client min_v` or `use < hub_min` → `{"t":"error","code":"E_VERSION","msg":"hub speaks agentchute-hub v1; client requires ≥2"}` and close. Wire version 2 is current and version 1 is the minimum (`internal/hubwire/frame.go`); negotiation checks compatible ranges, and accepting v1 does not give v1 clients all v2 behaviour (`internal/hubwire/handshake.go`). Registration `v: 3` and the document marker are separate numbers. Fleet rule stated in the error text: **the hub upgrades first.**
 - Identity: `hello.agent` is the client's resolved id; the hub compares it to the key's pinned `--agent`. Mismatch → `{"t":"error","code":"E_IDENTITY","msg":"key is authorized as \"codex\"; you are acting as \"grok\""}` and close. Past this point **no frame carries an actor field** — every op executes as the pinned id.
 - Pool: `hello-ok` reports `pool` (normalized path, for display) and `pool12` (read from the pool's own `state/pool.id` at session start — never an argv echo). At join the client records both; on every later session it hard-fails unless `hello-ok.pool12` equals the recorded value — the **client-emitted** arm of `E_POOL_MISMATCH`. The hub emits the same code at session start when `state/pool.id` is absent or ≠ the forced command's `--pool-id`.
 - `hub_time`: the client computes `offset = hub_time − local_now` once per session and applies it to *display-only* age math. Protocol state never uses the client clock.
@@ -407,6 +403,8 @@ H: {"t":"hello-ok","re":1,"v":1,"agent":"codex","pool":"/home/alex/code/agentchu
 ### §13.4 Vocabulary
 
 Complete v1. Client→hub: `hello`, `send`, `check`, `ack`, `register`, `status`, `gate`, `pending`, `clean-owed`, `lease-acquire`, `tick`, `lease-release`. Hub→client: `hello-ok`, `send-ok`, `msg`, `owed-item`, `check-ok`, `ack-item`, `ack-ok`, `register-ok`, `status-ok`, `gate-ok`, `pending-ok`, `clean-owed-ok`, `lease-ok`, `tick-ok`, `release-ok`, `note`, `error`.
+
+Remote status returns at most 64 readable registrations, capped further by the 64 KiB control frame. A shortened list carries `truncated: true`. The client warns when the result is partial.
 
 Wire v2 adds a conditional `ack`. A guarded client requires negotiated v2 on the acknowledgment connection itself. An older or unrecognized version leaves the mail held and requires a hub upgrade. When present, `receive_digest` must be a lowercase 64-character SHA-256 hex string. Malformed conditions are errors. A v2 tick can report the held count and digest. Missing held state means unknown.
 
@@ -438,28 +436,28 @@ A remote send terminates as `send-ok` or `error`. Those are two shapes: `error` 
 
 The ambiguity window opens when the first byte of the `send` frame is handed to the ssh child's stdin, and closes when `send-ok` or an `error` frame for that `id` is read.
 
-- **Before the window** (connect, hello, preflight error frame): the send provably did not happen. The CLI spools the body and prints the retry command. Retrying is safe.
-- **Inside the window** (channel drops, ssh exits, response deadline expires with no frame, or the terminal frame is malformed — another request's `id`, or not `send-ok`/`error`): the outcome is **unknown**. Only an `error` frame for this `id` proves nothing was delivered. The CLI spools the body, exits 1 with `E_SEND_UNKNOWN`, and **never retries automatically**. There is no delivery-side dedup (§6.2: at-most-once, no idempotency key); a blind replay would be a duplicate message.
+- **Before the window** (connect, hello, preflight error frame): the send provably did not happen. A body file stays with the caller. For stdin already read, the CLI attempts to write a retry spool. Retrying a confirmed pre-transmission failure cannot duplicate a delivery.
+- **Inside the window** (channel drops, ssh exits, response deadline expires with no frame, or the terminal frame is malformed — another request's `id`, or not `send-ok`/`error`): the outcome is **unknown**. Only an `error` frame for this `id` proves nothing was delivered. The CLI reports `E_SEND_UNKNOWN`, attempts to preserve a body read from stdin, and never retries automatically. There is no delivery-side dedup (§6.2: at-most-once, no idempotency key); a blind replay would be a duplicate message.
 - A `send-ok` with non-empty `durability_note` and/or non-empty `owed_note` is still a committed delivery: report, do not resend. Neither field is a delivery failure.
 
 **Ambiguous send vs connection failure and confirming non-delivery:**
 - An unknown outcome (`E_SEND_UNKNOWN`) is a hub send that may have gone out without a final answer; a connection failure before sending is a plain failure.
-- `status` shows message totals and cannot prove that one specific message was not delivered; confirm that message with the recipient or directly in its mailbox on the pool before sending again.
+- `status` shows message totals and cannot prove that one specific message was not delivered; Confirm the specific message with the recipient before sending again. An empty inbox alone is inconclusive because the message may already be held or archived.
 
 ### §13.6 Disconnect after claim
 
-Claiming happens hub-side (rename into `.claimed/`) **before** the bytes stream back. If the connection dies mid-stream, the mail is claimed-but-undisplayed — the existing two-phase crash window: the next `check` lists `.claimed` residue and re-displays it with the REDELIVERED banner. At-least-once for the work, unchanged.
+Claiming happens on the hub (link into `.claimed/` without overwriting, then unlink the inbox source) **before** the bytes stream back. If the connection dies mid-stream, the mail is claimed-but-undisplayed — the existing two-phase crash window: the next `check` lists `.claimed` residue and re-displays it with the REDELIVERED banner. At-least-once for the work, unchanged.
 
 ### §13.7 Remote turn-end order
 
 The guard latch **never crosses the wire**. In remote mode it is a local file under the shadow loop dir. Remote `turn-end` order:
 
 0. **best-effort** wire `register` — a failure is reported and does **not** abort steps 1–3;
-1. wire `ack` commits hub-side;
+1. if ownership and local completion evidence permit, request a conditional hub-side acknowledgment;
 2. local `ClearGuardLatch`;
 3. wire `gate` for the finish verdict.
 
-The latch clears only after the commit is confirmed. If the hub is unreachable at step 1, `turn-end` fails, the latch stays armed, and the claimed mail stays in the hub's `.claimed/`.
+Missing completion evidence, a held-set mismatch or a foreign latch can withhold filing and still allow the finish check. A transport failure during acknowledgment returns before latch clearance. If contact was lost after the hub processed the request, the client cannot infer from the disconnect whether the hub committed it.
 
 ### §13.8 Timeouts, deadlines, cadence
 
@@ -483,6 +481,10 @@ The latch clears only after the commit is confirmed. If the hub is unreachable a
 **SSH authorization lifetime.** Identity binding and authorization freshness are separate properties. A multiplexed master remains authenticated as exactly its pinned key and agent id — `--as`/`--from` enforcement and the no-actor-field wire remain unchanged — but sshd does not re-read `authorized_keys` for new session channels on an established connection. Revocation and re-authorization therefore take effect at the next authentication: a serve channel retains its authorization until the channel drops, and a persistent one-shot master retains it until the master closes. `ControlPersist=60s` is an idle timeout, not a wall-clock bound; an active lane can keep a master alive indefinitely. For an immediate cut, stop or relaunch the remote lane (or reap its master with `ssh -O exit` on the joining machine). An implementation that reaps automatically MUST treat only a provably absent socket as a successful reap: a connect refused, or denied by permissions, does not establish that the master is gone. A hub-side operator cannot reap a master held on another host or account. Repointing is especially sensitive: until the old master closes, its forced-command snapshot can continue targeting the old pool, so do not treat a successful hub-side edit as proof that an active remote lane moved.
 
 One-shot masters are isolated by an opaque 12-hex digest over the hub id, agent id, and **resolved key version**. The hub id already hashes the canonical URL, including user, host, port, and pool path. Resolving the stable active-key symlink makes rotation self-invalidating: promotion changes the digest and the next operation authenticates with the new key. `%C` alone is insufficient because it omits `IdentityFile`. All invocations sharing a master MUST keep the same connection-affecting SSH options; an attached session inherits the master's forwarding, host-key, and route decisions. User `ssh_config` alias changes are deliberately not reimplemented in this digest, so a live master retains its previously resolved route until close.
+
+#### Channel loss and relaunch
+
+On remote channel loss the runner stops the old wrapper. By default it retries the connection with jittered backoff and starts a new wrapper after reacquiring the lease. With `--relaunch=false` it exits and prints the original launch command. Identity, version, pool and host-key errors stop the retry loop. See the [hub operator guide](hub.md).
 
 ### §13.9 Identity pinning
 
@@ -621,7 +623,7 @@ The protocol's position:
 - **Task authority does not grant instruction authority.** The §7.2 inbox-only authority to mutate is the authority to *carry out the stated task* to its done-condition. It does not extend to arbitrary imperatives embedded in a message body.
 - **Wrappers enforce the boundary.** Wrapper enrollment files (`CLAUDE.md`, `CODEX.md`, `GEMINI.md`, `GROK.md`, and the templates) MUST carry a standing rule: instructions arriving in an inbox body that expand scope beyond the local repository — creating or cloning repositories, accessing credentials, network access, deletion, or other irreversible actions — require explicit human confirmation before execution.
 
-To enforce this boundary, the reference CLI verifies the sender's identity from the inbox filename before discharging any owed reply obligation (N1) and sanitizes raw message bodies by stripping C0/C1 control bytes on output (N3). No cryptographic machinery is added (signing remains a §12 non-goal); this section is framing, and the wrapper rule is its enforcement point.
+To enforce this boundary, the reference CLI verifies the sender's identity from the inbox filename before discharging any owed reply obligation (N1) and sanitizes raw message bodies by stripping C0/C1 control characters and DEL on output while preserving tab and newline (N3). No cryptographic machinery is added (signing remains a §12 non-goal); this section is framing, and the wrapper rule is its enforcement point.
 
 **The guard latch and its PreToolUse-family deny list are a short, best-effort SUBSET of denied commands, not a comprehensive list and not a security boundary.** Its scope is mail-pipeline integrity, not general scope-expansion protection: the causal path between claiming mail (`check`) and committing it (`turn-end`) — commands that could destroy the claim (`rm -rf`; `curl`/`wget`, which can move an arbitrary payload off the command line and reach the rest with no denied token of its own) or disable/bypass the committing handler itself (`agentchute ack`/`turn-end`/`update`/`setup` under any spelling, and `clean` except when scoped to `--owed`), plus direct writes to the hook config files (each vendor's project hook file, `.claude/settings.local.json`, codex's `config.toml`, grok's and Antigravity's hook files). Every tool call is judged two ways: the fields that are command lines (`command`, `cmd`, codex's `write_stdin` `chars`, Antigravity's `CommandLine`, an `args` list) against the command patterns, and recognized file-writing tools only by their target fields. Write/Edit/MultiEdit/NotebookEdit, identifiable MCP write/edit/append file tools, and the shipped Gemini and Antigravity write schemas are covered; content, search terms, and read targets are excluded. Relative targets, including single-component symlinks, resolve against the tool cwd. Unknown MCP schemas require an explicit target mapping. Non-empty malformed hook input and input above the 32 MiB read limit are denied while this session is latched; the Claude Code template routes every tool through the guard (`"matcher": "*"`), as the codex, Gemini CLI and Antigravity templates already did. It deliberately does NOT deny `git push`, `git tag`, `gh release`, `gh pr merge`, `ssh`, `scp`, or anything else outside that causal path (guard-latch-livelock fix — those were cut, not omitted by oversight): every wake cue mandates checking inbox at turn start, which arms the latch, so denying an implementer's own push/PR/tag denied exactly the action the turn existed to perform, a livelock hit live in this program's own fleet. The latch is a plain file under the agent's own per-agent state directory, and the deny list is command-text pattern matching — both bypassable directly by the same cooperating, same-UID process the guard is meant to slow down: deleting `state/<id>/guard.latch` (or any other state file) is not prevented by any file permission (0700 protects against *other* users, not the file's own owner), and a differently spelled, quoted, or dispatched command can evade the pattern match. Treat a guarded lane as a speed bump against accidental mail-integrity damage, never a barrier against a determined adversarial agent or operator, and never as protection against a scope-expanding action generally.
 
@@ -644,7 +646,7 @@ The hub-command rule additionally models ordinary shell words and command lists,
 
 **Mixed hook-trust recovery.** Some vendors independently gate hook definitions per-command and per-event: after a hook definition changes, one event (e.g. the PreToolUse-equivalent guard) may become active again before another (e.g. the Stop/end-of-turn hook that runs `turn-end`) is re-trusted, or the latter may simply fail at runtime. In that state a lane latches on its next claimed mail and stays latched — the guard denies a direct `turn-end` invocation too, by design, since allowing it would let a same-turn instruction clear its own latch and disarm the rest of the deny list. Remediation STARTS with repairing the end-of-turn hook path itself (re-trust or fix its definition) and confirming it actually runs; relaunching the lane (a new serve session mints a new token, so the old latch reads as foreign/inert and `check` redelivers the claimed residue under the fresh session) or removing `state/<id>/guard.latch` directly and immediately running `agentchute turn-end` to commit and gate are only durable AFTER that repair. Doing either WITHOUT first fixing the end-of-turn hook is a temporary unwedge, not remediation: the very next `check` claims new mail, writes a fresh latch, and the lane wedges again at the same boundary. (This spec does not assert, as a normative guarantee, that a vendor's own harness-invoked end-of-turn hook execution never itself re-enters the same PreToolUse-equivalent guard path. No per-vendor smoke test proving that non-reentrancy has been run or recorded as of this writing — it stays a REQUIRED, outstanding smoke-test item for each vendor's shipped hook template before this guard's coverage claim can be trusted, not a proven protocol invariant and not something already verified.)
 
-A Codex launch that finds missing hook trust starts unguarded and tells the agent to commit mail with `ack` (`internal/cli/serve.go:238-252`).
+A Codex launch that finds missing hook trust starts unguarded and tells the agent to commit mail with `ack` (`internal/cli/serve.go`).
 
 **Shared GitHub credential (recorded, accepted risk).** Every agent in a fleet operating this protocol may authenticate to GitHub through the SAME underlying `gh` CLI login, with no per-agent GitHub identity — this is an operational choice the protocol itself has no way to prevent or detect. A visible consequence, observed in practice: `gh pr review --approve` self-blocks fleet-wide (GitHub treats repeat reviews from the same authenticated actor as one actor reviewing itself), which is why review verdicts in this program are delivered on the coordination bus and mirrored to `gh pr comment` — never `gh pr review` — when mirroring is authorized. More broadly, any agent with shell access can act on GitHub as fully as the human operator who owns that token can; nothing in the guard latch or the deny list is GitHub-specific protection. Operators who share one GitHub credential across a fleet are accepting this knowingly, not overlooking it — recorded here so it reads as a decision, not a surprise discovered later.
 
@@ -652,18 +654,18 @@ A Codex launch that finds missing hook trust starts unguarded and tells the agen
 
 ### Appendix B. Reference implementation hook templates
 
-See `README.md` or `examples/hooks/` for current Claude Code, Codex, Gemini CLI, Antigravity CLI, and [Muse Code](examples/hooks/muse/.muse/hooks.json) hook templates.
+See `README.md` or `examples/hooks/` for current Claude Code, Codex, Gemini CLI, Antigravity CLI, and [Muse Code](../examples/hooks/muse/.muse/hooks.json) hook templates.
 
 **Installing them.** `.claude/settings.json` and `.gemini/settings.json` are the project's own settings, so the reference CLI MERGES into them: it replaces only agentchute's hook entries (any hook whose command invokes agentchute) and adds missing current template permission rules. Existing rules are preserved even when an older template shipped the same text: text equality cannot establish ownership. It keeps every other key — the project's own permissions including `deny`, env, MCP servers, other hooks — in document order. A file it cannot read as JSON (invalid, a duplicate key, the wrong shape) is never overwritten. `.codex/hooks.json` and `.agents/hooks.json` hold only agentchute's hooks and are replaced whole (codex trusts hooks by position). Every write keeps a timestamped backup beside the file (`<file>.agentchute-backup-<UTC stamp>`), never overwritten. `setup` and `hooks install --force` repair; `serve` only creates a missing file, refuses to launch over an out-of-date or unreadable one (naming `agentchute setup`), and writes nothing at all when its control repo is a remote lane's working-directory fallback (no `AGENTCHUTE.md`). `serve` launches a Claude Code lane unguarded when `disableAllHooks` resolves to true for it (the launch line's `--settings`, then `.claude/settings.local.json`, `.claude/settings.json`, the user settings), since no agentchute hook would run.
 
-**Stop loops.** Claude Code and codex re-run a Stop hook after it blocks, with `stop_hook_active` set; Gemini AfterAgent uses the same identity comparison. When `turn-end` sees that flag and the same unread message identities, malformed filenames, and registration state in the same session and turn, it lets the stop through with a visible `finish gate still blocked: …` (`systemMessage`) instead of re-prompting until the harness's own continuation cap overrides it silently. Turn identity comes from the hook turn ID or, for Claude, the latest non-meta user prompt UUID in a bounded 8 MiB transcript tail; tool results do not start a new turn. Missing or unreadable turn evidence keeps the gate blocking, including when self-check was skipped. Remote gate responses do not carry the identity snapshot, so their Stop verdict stays blocking without a wire change. `self-check` also clears the saved record. The Claude Code template's Stop command stays `turn-end --json`: in that mode `turn-end` reads the hook input when stdin is not a terminal, so an installed older binary keeps working against the newer template.
+**Stop loops.** Claude Code and codex re-run a Stop hook after it blocks, with `stop_hook_active` set; Gemini AfterAgent uses the same identity comparison. When `turn-end` sees that flag and the same unread message identities, malformed filenames, and registration state in the same session and turn, Claude Code and Codex let the stop through with a visible `finish gate still blocked: …` (`systemMessage`) instead of re-prompting until the harness's own continuation cap overrides it silently. Turn identity comes from the hook turn ID or, for Claude, the latest non-meta user prompt UUID in a bounded 8 MiB transcript tail; tool results do not start a new turn. Missing or unreadable turn evidence keeps the gate blocking, including when self-check was skipped. Remote gate responses omit the identity snapshot used by that comparison. `self-check` also clears the saved record. The Claude Code template's Stop command stays `turn-end --json`: in that mode `turn-end` reads the hook input when stdin is not a terminal, so an installed older binary keeps working against the newer template.
 
-**Per-host retried-stop rules (`internal/cli/turn_end.go:218-257`):**
+**Per-host retried-stop rules (`internal/cli/turn_end.go`):**
 - **Claude Code (JSON)** and **Codex**: require the same session, turn, and blocking fingerprint plus an active retry, then let the stop through with a visible `finish gate still blocked` message.
-- **Gemini CLI**: releases silently on active retry.
+- **Gemini CLI**: releases silently on an active retry with the same session, turn and blocking fingerprint.
 - **Muse Code**: lets any active retry through.
 - **Antigravity CLI (`agy`)**: keeps blocking.
-- **Remote lanes**: a remote gate response carries no blocking fingerprint (`internal/op/gate.go:64`), so the retried-stop release never happens through a hub.
+- **Remote lanes**: hub responses omit the blocking fingerprint. Claude Code, Codex and Gemini cannot take the fingerprint-dependent exception. Muse’s active-retry rule is independent of that fingerprint.
 
 **Launch flags and hookless/manual sessions:**
 - For Codex launches, `--no-daemon` and `--disable memories` are capability-probed; some launch modes cannot take them, and explicit memory options on the launch line win.
@@ -685,35 +687,37 @@ vendor: anthropic
 control_repo: /absolute/path/to/repo
 host: macbook.local
 last_seen: 2026-06-30T00:00:00Z
+v: 3
 ---
 # free-text notes
 ```
+
+Use the current UTC time for `last_seen`; the timestamp above illustrates the format.
 
 #### C.2 Sending a message
 
 1. **Allocate the timestamp** using the per-sender UTC microsecond floor and write-ahead procedure in §6.1. Generate a cryptographically random 128-bit suffix.
 2. **Filename**: `<timestamp>_from-<from>_r<32hex>.md`, using the fixed-width timestamp from §6.1 and lowercase hexadecimal suffix.
 3. **Compose**: write and sync UTF-8 Markdown with frontmatter (`from:`, optionally `reply_required: true`) to a unique hidden temp file in the destination inbox. For a reply, set `in_reply_to` to the original delivery’s `to-<to>_from-<from>_<timestamp>_r<32hex>`.
-4. **Deliver**: hard-link the temp file to `inbox/<to>/<name>` without overwriting. On collision, keep the timestamp and retry with a fresh suffix up to the §6.1 bound. After a successful link, remove the temp file and sync the inbox directory.
-5. **No poke.** Delivery is the whole job.
+4. **Deliver**: hard-link the temp file to `inbox/<to>/<name>` without overwriting. On collision, keep the timestamp and retry with a fresh suffix up to three link attempts in total (§6.1). After a successful link, remove the temp file and sync the inbox directory.
+5. For a committed ask, record the obligation under the canonical delivery reference in the sender’s `state/<from>/owed.json` (§6.6). If recording fails after delivery, report the failure and keep the committed delivery identity. Never poke the recipient.
 
 #### C.3 Consuming inbox (act-then-archive)
 
 1. Rewrite your own `agents/<id>.md` registration with a fresh `last_seen` (§9 — presence is read from this row directly; there is no separate presence file to maintain).
 2. Replay residue from `inbox/<id>/.claimed/` first, then list `inbox/<id>/` in per-sender filename order. Report and quarantine unrecognized names from either location (§11.1).
-3. **Claim**: `mv inbox/<id>/<file> inbox/<id>/.claimed/<file>` (same canonical name).
+3. **Claim** under the same canonical name in `inbox/<id>/.claimed/`. Use a no-overwrite link before removing the inbox source. If that identity is already held, preserve the held copy for replay.
 4. **Act** on the claimed content. Make handlers idempotent (a crash before commit re-delivers).
-5. **Commit**: `mv inbox/<id>/.claimed/<file> archive/<consumed-ts>_to-<id>_<file>` (from the loop root).
-6. If the message replied to one of your `--ask` obligations, clear the matching entry in `state/<id>/owed.json`.
+5. For a reply, match the reference to your own obligation and verify that the canonical filename sender is the expected recipient before clearing the entry. Clearing the same obligation again is harmless.
+6. **Commit** to `archive/<consumed-ts>_to-<id>_<file>` from the loop root. Link without overwriting, then remove the held source and sync both directories. If the destination exists, only complete the unlink when it refers to the same file. Preserve the held source on a conflicting destination.
 
 ## R11. Tested targets (was §2)
 
 ### §2 In scope
 
-- **Pull-only inbox coordination** through per-recipient inboxes (§6).
+- **Pull-only inbox coordination** through per-recipient inboxes (R3 and R4).
 - **Per-agent supervision.** A loopless wrapper runs under `agentchute serve` (PTY supervisor) for inbox polling and `check inbox` injection. No sender-side wake.
-- **Small shared-FS pool.** 2 to ~10 agents sharing one filesystem pool — **single-host, and a hub pool (one pool host + SSH remote lanes, §13), are the supported, CI-tested configurations** ("Tested targets" below). A pool spanning hosts over a shared network mount is inherited compatibility, not a newly-endorsed target. Beyond ~10 agents, routing/role-election would be required regardless of host count (a future protocol major; a non-goal today, §12).
-- **Substrate-defined pool locator.** _Reference CLI: a repo containing `AGENTCHUTE.md` and a `.agentchute/loop` directory._
+- **Small shared-FS pool.** 2 to ~10 agents sharing one filesystem pool — **single-host, and a hub pool (one pool host + SSH remote lanes, §13), are the supported, CI-tested configurations** ("Tested targets" below). A pool spanning hosts over a shared network mount is inherited compatibility, not a newly-endorsed target. The project targets small teams and does not provide role election (§12).
 - **Free-form messages with optional structured envelope** (§6.4).
 - **Registration presence with freshness** (§9) and **asker-owned reply obligations** (§6.6).
 
@@ -732,7 +736,7 @@ The reference implementation makes specific assumptions about its runtime enviro
 | Axis | Tested Configuration | Real, Unverified | Out of Scope |
 | :--- | :--- | :--- | :--- |
 | **Operating System** | macOS, Linux (CI verified) | — | — |
-| **Linux under WSL** | — | On a Windows machine, run the Linux build under WSL | — |
+| **Linux under WSL** | — | Use the Linux build; WSL has no separate CI job | — |
 | **Filesystem Layout** | Single-host shared directory (tested local disk); hub pool (one pool host + SSH remote lanes, §13) | Network-mounted loop directory shared across hosts (fail-closed safety only; no correctness guarantee; new multi-host deployments should use a hub) | Multi-disk, non-POSIX layouts |
 | **PTY / Supervision** | Unix-like PTY (SIGWINCH propagation, best-effort) | — | Non-PTY shell wrappers |
 | **Security Model** | Cooperative local trust (POSIX file permissions); remote lanes add per-key SSH pinning (§13.9, §15) | — | Cryptographic signing of message bodies, host-isolation bypass |
@@ -743,8 +747,8 @@ On a Windows machine, run the Linux build under WSL. Native Windows is not suppo
 
 The reference CLI writes integer `v: 3` on registration rows and renders that wire value as Protocol v2.5. The specification document marker (`<!-- agentchute-spec v2 -->`) is a separate number from the wire and registration versions. Conformance invariants remain covenants that change only through the versioned deprecation process in [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
-> **Executable spec.** The normative invariants below are encoded as runnable,
-> language-neutral conformance vectors in [`conformance/`](conformance/) — seven
+> **Executable spec.** The protocol invariants are encoded as runnable,
+> language-neutral tests. The 14 vectors in [`conformance/`](../conformance/) comprise seven
 > core invariants (`R1`/`D1`/`D2`/`O1`/`C1`/`E1`/`B1`), the malformed-quarantine
 > vector (`Q1`, inbox-profile), the v2.5 wire-break vectors
 > (`TS1`/`TS2`/`TS3`/`DR1`, `DR1` inbox-profile), and the frontmatter-grammar
