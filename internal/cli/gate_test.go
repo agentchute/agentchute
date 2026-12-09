@@ -374,8 +374,8 @@ func TestGateMissingRegistrationDistinctReason(t *testing.T) {
 			t.Fatalf("unmarshal: %v\n%s", jerr, out)
 		}
 		joined := strings.Join(got.Reasons, " | ")
-		if !strings.Contains(joined, "no registration") && !strings.Contains(joined, "not registered") && !strings.Contains(joined, "missing") {
-			t.Errorf("reasons missing the missing-registration phrasing: %v", got.Reasons)
+		if !strings.Contains(joined, "not registered") || !strings.Contains(joined, "AgentChute reference §5.3 Enforced enrollment") {
+			t.Errorf("missing registration reason or enrollment reference: %v", got.Reasons)
 		}
 		if strings.Contains(joined, "age 0s") {
 			t.Errorf("reasons leaked the misleading \"age 0s > threshold\" wording: %v", got.Reasons)

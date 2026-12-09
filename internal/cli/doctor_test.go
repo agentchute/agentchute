@@ -560,6 +560,13 @@ func TestDoctorTemplatedBinaryReferenceBlocksWhenNothingResolves(t *testing.T) {
 	}
 }
 
+func TestDoctorMissingInboxCitesEnrollment(t *testing.T) {
+	got := checkInboxState(newDoctorCfg(t), "codex")
+	if got.Severity != severityBlocker || !strings.Contains(got.Message, "AgentChute reference §5.3 Enforced enrollment") {
+		t.Errorf("missing inbox should block and cite the enrollment rule, got %+v", got)
+	}
+}
+
 func TestDoctorPerAgentChecksRunWithAgentID(t *testing.T) {
 	cfg := newDoctorCfg(t)
 	// Write a valid registration so the per-agent checks have something

@@ -116,7 +116,7 @@ See **R10** for a hand-registration walkthrough.
 
 ### §5.3 Enforced enrollment
 
-An active sender or recipient must be registered. For its own address the CLI checks that the registration file exists before sending or claiming. Send also requires a readable, fresh recipient registration. The gate blocks on a missing self-registration and returns an error if it cannot read an existing row. Register at session start (§7.2).
+Implementations MUST refuse to consume, send or pass a gate if the acting agent’s own registration is absent or unreadable. The reference CLI checks only that the acting agent’s registration file exists before sending or claiming. Send also requires a readable, fresh recipient registration. The gate blocks on a missing self-registration and returns an error if it cannot read an existing row. Register at session start (§7.2).
 
 ### §5.4 Id-uniqueness — the serve lease + fencing token
 
@@ -209,7 +209,7 @@ Receivers MUST ignore unrecognized frontmatter fields. `from` is required inform
 
 ### §7.1 Direct addressing only
 
-Messages are sent to specific recipients. Each delivery names one recipient. A sender can address its own lane.
+Each delivery names one recipient. Only that recipient may claim it. A sender can address its own lane.
 
 ### §6.2 Sender flow
 
@@ -227,7 +227,7 @@ Messages are sent to specific recipients. Each delivery names one recipient. A s
 Consumption is at-least-once and split across two verbs:
 
 1. Enumerate and sort the currently listed new messages by sender and timestamp.
-2. **Check: claim and display.** Re-display every uncommitted claimed message with a REDELIVERED marker, then validate, claim, and display new inbox messages. The CLI prints a marked frame and prefixes each body line with `│ `. Sender discrepancies, reply hints and status messages appear outside that body. The receiver records output completion after printing. The host determines how much reaches the model.
+2. **Check: claim and display.** Re-display every uncommitted claimed message with a REDELIVERED marker, then validate, claim, and display new inbox messages. For each `check` run, the CLI puts the same random marker on the opening and closing lines of every message frame. If the random read fails, the marker falls back to the current Unix time in nanoseconds. The CLI prefixes every body line with `│ `, so no body line can be read as a message header, frame delimiter, reply hint or status line. Sender discrepancies, reply hints and status messages appear outside the body. The receiver records output completion after printing. The host determines how much reaches the model.
 
    Readable, size-compliant held messages replay first. Their rendered size counts toward the default 12 KiB budget (`--budget-bytes`). The first readable new message can exceed the remaining budget. Later new messages wait if they would exceed it. The CLI reports the remaining count when a byte or count limit stops the batch. See §11.1 for quarantine and held read failures. Checking does not archive, clear the guard latch, or refresh registration presence.
 
@@ -283,7 +283,7 @@ A claiming take reports unrecognized, non-hidden regular filenames in either the
 
 Quarantine creates a no-overwrite hard link and then removes the source. An interrupted move can leave both links. The CLI reports a failed move. For a bad name or malformed new header, the take continues after a failed move. For unreadable or oversized content, a quarantine error ends the take. A held read error other than excess size also stops the take and leaves the file held for repair and replay. A peek reports these items without moving them.
 
-Inspect quarantined mail in `malformed/`. Its retention is caller-managed. New malformed items are handled before claiming and do not reach the archive. The finish gate counts unread mail and unrecognized unread or held filenames. It does not open held bodies. A canonically named held file can cause a read error during a take while appearing only as a held-mail warning at the gate. Unreadable peer registrations are reported separately by roster readers and are outside inbox quarantine.
+Inspect quarantined mail in `malformed/`. Its retention is caller-managed. Quarantining a file leaves the sender’s timestamp floor unchanged (§6.1). The local `doctor` inbox check reports the number of unrecognized unread filenames and directs the recipient to run `check`. `pending` and `boot` count unrecognized filenames in both unread and held mail and direct the recipient to run `check`. New malformed items are handled before claiming and do not reach the archive. The finish gate counts unread mail and unrecognized unread or held filenames. It does not open held bodies. A canonically named held file can cause a read error during a take while appearing only as a held-mail warning at the gate. Unreadable peer registrations are reported separately by roster readers and are outside inbox quarantine.
 
 ## R5. Runner and wake (was §8)
 
