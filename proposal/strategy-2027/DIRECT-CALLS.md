@@ -9,43 +9,43 @@ Files cited under `proposal/strategy-2027/stage1/` are the team's working record
 - **Mail:** workers that must outlive a coordinator restart undisturbed, live per-pane visibility, or long-lived peers and design rounds (`proposal/strategy-2027/stage1/RESULT.md:21,30,40`, `proposal/strategy-2027/stage1/REVIEW.md:31,126`).
 - A direct worker can stop with a question and get the answer via resume; one follow-up does not require a standing mail lane (`proposal/strategy-2027/stage1/call-arm/NOTES.md:8`).
 
-**Start** (one vendor and fresh job folder per job; setup through prompt creation + Claude UUID **run 2026-12-09 in a scratch copy**; each vendor line **LIVE 2026-12-09**; answer in `$job/out-1.md`, id in `$job/session`, `claude` `$ev` = stderr):
+For how to choose model and effort, see [`MODEL-CHOICE.md`](MODEL-CHOICE.md).
+
+**Start** (one vendor and fresh job folder per job; setup through prompt creation + Claude UUID **run 2026-12-09 in a scratch copy**; vendor lines **LIVE 2026-12-09** with empty model/effort, model/effort flags **HELP** only until first used; answer in `$job/out-1.md`, id in `$job/session`, `claude` `$ev` = stderr):
 ```sh
-vendor=claude  # choose claude, codex, or agy
+vendor=claude; model=; effort=  # choose claude, codex, or agy; empty model/effort uses vendor default
 ( set -eu
   for v in $(env | sed -n -E 's/^(CLAUDECODE|CLAUDE_CODE_[A-Za-z0-9_]*|AGENTCHUTE_[A-Za-z0-9_]*|REX_[A-Za-z0-9_]*)=.*/\1/p'); do unset "$v"; done  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:33-35); run 2026-12-09 in a scratch copy
   if env | cut -d= -f1 | grep -Eq '^(CLAUDECODE$|CLAUDE_CODE_|AGENTCHUTE_|REX_)'; then exit 1; fi  # run 2026-12-09 in a scratch copy
-  mkdir -p calls; job=$(mktemp -d "calls/$vendor.XXXXXXXX"); printf '%s\n' "$job"  # run 2026-12-09 in a scratch copy
+  mkdir -p calls; job=$(mktemp -d "calls/$vendor.XXXXXXXX"); printf '%s\n' "$job"; printf 'turn=1 vendor=%s model=%s effort=%s\n' "$vendor" "$model" "$effort" > "$job/meta"  # run 2026-12-09 in a scratch copy
   pf="$job/prompt-1.md"; out="$job/out-1.md"; ev="$job/ev-1.txt"; printf '%s\n' 'Reply with the single word OK.' > "$pf"  # run 2026-12-09 in a scratch copy
   case "$vendor" in
     claude) sid=$(uuidgen | tr 'A-Z' 'a-z'); printf '%s\n' "$sid" > "$job/session"  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:67); run 2026-12-09 in a scratch copy
-      claude -p --session-id "$sid" --permission-mode acceptEdits --setting-sources user < "$pf" > "$out" 2> "$ev" ;;  # LIVE 2026-12-09 (also claude --help)
-    codex) codex exec -s workspace-write --disable hooks --disable memories --json -o "$out" - < "$pf" > "$ev" 2>&1  # LIVE 2026-12-09 (also codex exec --help, codex features list)
+      claude -p --session-id "$sid" ${model:+--model} ${model:+"$model"} ${effort:+--effort} ${effort:+"$effort"} --permission-mode acceptEdits --setting-sources user < "$pf" > "$out" 2> "$ev" ;;  # LIVE 2026-12-09 (empty); --model/--effort HELP (claude --help)
+    codex) codex exec ${model:+-m} ${model:+"$model"} ${effort:+-c} ${effort:+"model_reasoning_effort=\"$effort\""} -s workspace-write --disable hooks --disable memories --json -o "$out" - < "$pf" > "$ev" 2>&1  # LIVE 2026-12-09 (empty); -m/-c HELP (codex exec --help, codex features list)
       sed -n -E 's/.*"(thread_id|conversation_id)":"([^"]+)".*/\2/p' "$ev" | head -n 1 > "$job/session" ;;  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:18,23)
-    agy) agy -p "$(cat "$pf")" --mode accept-edits --sandbox --output-format stream-json < /dev/null > "$ev" 2>&1  # LIVE 2026-12-09 (also agy --help; no hook switch found: project hooks run, see section 4)
+    agy) agy -p "$(cat "$pf")" ${model:+--model} ${model:+"$model"} ${effort:+--effort} ${effort:+"$effort"} --mode accept-edits --sandbox --output-format stream-json < /dev/null > "$ev" 2>&1  # LIVE 2026-12-09 (empty); --model/--effort HELP (agy --help; no hook switch found, see section 4)
       sed -n -E 's/.*"(thread_id|conversation_id)":"([^"]+)".*/\2/p' "$ev" | head -n 1 > "$job/session"  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:18,23)
       grep '^{"event":"result"' "$ev" | tail -n 1 > "$job/result.json" && plutil -extract result.response raw -o - "$job/result.json" > "$out" ;;  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:26-27)
-    *) exit 2 ;;
-  esac )
+    *) exit 2 ;; esac )
 ```
-**Continue** (fresh subshell using the printed `job` path; turn-2 answer in `$job/out-2.md`; each vendor line **LIVE 2026-12-09**):
+**Continue** (fresh subshell using the printed `job` path; turn-2 answer in `$job/out-2.md`; vendor lines **LIVE 2026-12-09** with empty model/effort, model/effort flags **HELP** only until first used):
 ```sh
-vendor=claude; job="calls/claude.XXXXXXXX"  # set vendor and printed job path from Start
+vendor=claude; model=; effort=; job="calls/claude.XXXXXXXX"  # set vendor, optional model/effort, and printed job path from Start
 ( set -eu
   for v in $(env | sed -n -E 's/^(CLAUDECODE|CLAUDE_CODE_[A-Za-z0-9_]*|AGENTCHUTE_[A-Za-z0-9_]*|REX_[A-Za-z0-9_]*)=.*/\1/p'); do unset "$v"; done  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:33-35); run 2026-12-09 in a scratch copy
   if env | cut -d= -f1 | grep -Eq '^(CLAUDECODE$|CLAUDE_CODE_|AGENTCHUTE_|REX_)'; then exit 1; fi  # run 2026-12-09 in a scratch copy
-  sid=$(cat "$job/session"); [ -n "$sid" ]; pf="$job/prompt-2.md"; out="$job/out-2.md"; ev="$job/ev-2.txt"  # DOC (turn-2 paths; scope-checked with stand-ins)
-  printf '%s\n' 'State what you replied on turn 1.' > "$pf"  # DOC (turn-2 prompt)
+  sid=$(cat "$job/session"); [ -n "$sid" ]; pf="$job/prompt-2.md"; out="$job/out-2.md"; ev="$job/ev-2.txt"  # run 2026-12-09 in a scratch copy
+  printf 'turn=2 vendor=%s model=%s effort=%s\n' "$vendor" "$model" "$effort" >> "$job/meta"; printf '%s\n' 'State what you replied on turn 1.' > "$pf"  # run 2026-12-09 in a scratch copy
   case "$vendor" in
-    claude) claude -p --resume "$sid" --permission-mode acceptEdits --setting-sources user < "$pf" > "$out" 2> "$ev" ;;  # LIVE 2026-12-09 (also claude --help)
-    codex) codex exec resume --disable hooks --disable memories --json -o "$out" "$sid" - < "$pf" > "$ev" 2>&1 ;;  # LIVE 2026-12-09 (also codex exec resume --help, codex features list; omits -s)
-    agy) agy -p "$(cat "$pf")" --conversation "$sid" --mode accept-edits --sandbox --output-format stream-json < /dev/null > "$ev" 2>&1  # LIVE 2026-12-09 (also agy --help; no hook switch found: project hooks run, see section 4)
+    claude) claude -p --resume "$sid" ${model:+--model} ${model:+"$model"} ${effort:+--effort} ${effort:+"$effort"} --permission-mode acceptEdits --setting-sources user < "$pf" > "$out" 2> "$ev" ;;  # LIVE 2026-12-09 (empty); --model/--effort HELP (claude --help)
+    codex) codex exec resume ${model:+-m} ${model:+"$model"} ${effort:+-c} ${effort:+"model_reasoning_effort=\"$effort\""} --disable hooks --disable memories --json -o "$out" "$sid" - < "$pf" > "$ev" 2>&1 ;;  # LIVE 2026-12-09 (empty); -m/-c HELP (codex exec resume --help, codex features list; omits -s)
+    agy) agy -p "$(cat "$pf")" --conversation "$sid" ${model:+--model} ${model:+"$model"} ${effort:+--effort} ${effort:+"$effort"} --mode accept-edits --sandbox --output-format stream-json < /dev/null > "$ev" 2>&1  # LIVE 2026-12-09 (empty); --model/--effort HELP (agy --help; no hook switch found, see section 4)
       grep '^{"event":"result"' "$ev" | tail -n 1 > "$job/result.json" && plutil -extract result.response raw -o - "$job/result.json" > "$out" ;;  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:26-27)
-    *) exit 2 ;;
-  esac )
+    *) exit 2 ;; esac )
 ```
 
-**Operating rules:** (1) Resume only by explicit `"$sid"` (never "latest"); an answer of `AGAIN` to a prompt containing `AGAIN` does not prove the conversation was resumed — record the session id the host reports. (2) One call per worker conversation at a time. (3) Record vendor, version, working directory, session id, output, error log, and exit status per job in `"$job"`. (4) Exit `0` means only that the process finished — verify deliverables and tests. (5) Strip session/bus env vars inside the subshell and invoke the vendor binary directly, never an `ac` shim.
+**Operating rules:** (1) Resume only by explicit `"$sid"` (never "latest"); an answer of `AGAIN` to a prompt containing `AGAIN` does not prove the conversation was resumed — record the session id the host reports. (2) One call per worker conversation at a time. (3) Record vendor, version, model, effort, working directory, session id, output, error log, and exit status per job in `"$job"`. (4) Exit `0` means only that the process finished — verify deliverables and tests. (5) Strip session/bus env vars inside the subshell and invoke the vendor binary directly, never an `ac` shim.
 Blanket bypass flags (`bypassPermissions`, `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-skip-permissions`) are Stage 1 throwaway-folder evidence below, not the recommendation.
 
 ## Evidence from Stage 1
