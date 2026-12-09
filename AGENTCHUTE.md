@@ -26,7 +26,7 @@ This page is the protocol: what every participant and every implementation can r
 **Message.** A message has a unique reference, a sender, one recipient, a time and a body, which writers must send as UTF-8. It can also carry two optional fields: the reference of the message it answers, and a flag saying a reply is wanted. Readers ignore fields they do not know. There is no broadcast; every message names one recipient.
 
 **Send.**
-- A message arrives whole or not at all, and it never replaces another message. A delivered message’s identity and body do not change.
+- A message arrives whole or not at all, and it never replaces another message. A delivered message's identity and body do not change.
 - A send is refused, and nothing is delivered, in these cases:
   - the address is unknown;
   - the recipient's registration cannot be read;
@@ -140,7 +140,7 @@ Limits:
 - The one head-to-head test between the two ways ended in "a split, with no winner under the agreed rule": mail did not win, and direct calls did not cleanly tie.
 - A direct-call worker has no mailbox and no terminal of its own. It writes its output to files, and the coordinator can follow up only by resuming its session.
 - If the coordinator restarts, a running job's exit status can be lost.
-- A direct worker must never inherit or use its caller’s mailbox identity. Turn off project mailbox hooks where the tool allows. In the Antigravity trial, the identity was unset, the mailbox hooks failed for lack of it, and the pool stayed unchanged.
+- A direct worker must never inherit or use its caller's mailbox identity, or it can take the caller's mail. Turn off project mailbox hooks where the tool allows. In the Antigravity trial, the identity was unset, the mailbox hooks failed for lack of it, and the pool stayed unchanged.
 
 See the [direct-call recipe](https://github.com/agentchute/agentchute/blob/main/docs/DIRECT-CALLS.md) and the [model and effort guide](https://github.com/agentchute/agentchute/blob/main/docs/MODEL-CHOICE.md).
 
@@ -168,7 +168,7 @@ A host runs its hooks only if it trusts them. If the end-of-turn hook of a guard
 
 ## 9. Commands in this program
 
-These are the current reference CLI commands. The examples assume `AGENTCHUTE_AGENT_ID` is set to the lane’s address unless they give an address explicitly.
+These are the current reference CLI commands. The examples assume `AGENTCHUTE_AGENT_ID` is set to the lane's address unless they give an address explicitly.
 
 | Need | Command |
 | --- | --- |
