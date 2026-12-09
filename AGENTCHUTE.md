@@ -26,7 +26,7 @@ This page is the protocol: what every participant and every implementation can r
 **Message.** A message has a unique reference, a sender, one recipient, a time and a body, which writers must send as UTF-8. It can also carry two optional fields: the reference of the message it answers, and a flag saying a reply is wanted. Readers ignore fields they do not know. There is no broadcast; every message names one recipient.
 
 **Send.**
-- A message arrives whole or not at all, and it never replaces another message.
+- A message arrives whole or not at all, and it never replaces another message. A delivered message’s identity and body do not change.
 - A send is refused, and nothing is delivered, in these cases:
   - the address is unknown;
   - the recipient's registration cannot be read;
@@ -64,7 +64,7 @@ This page is the protocol: what every participant and every implementation can r
 - A session that a person drives can be launched with manual attention. The runner then never types into it; the session still owns its address and stays visible.
 - Limits:
   - Typing proves only that the bytes were written, not that the agent acted on them.
-  - By default a busy agent gets the line when it next looks idle.
+  - By default a busy agent gets the line when it next looks idle. If a person pauses while typing, the cue can join and submit the unfinished line. Manual attention avoids this but leaves an unattended lane asleep.
   - A session that was not started under a runner is never woken.
 
 ### 4.2 Filing at turn end
@@ -105,11 +105,11 @@ This page is the protocol: what every participant and every implementation can r
   - Until a dead participant's registration goes stale (1 hour after its last refresh, by default), its address still accepts mail that nobody will read.
   - Nobody is told when a peer dies. The coordinator finds out on its next send, in `status`, or from an overdue reply (section 5).
 
-### 4.5 A broken message never stalls an inbox
+### 4.5 Broken mail is preserved and reported
 
 - The next claiming take tries to move a waiting message aside to a quarantine folder, and reports it, if it has a bad name, a header that cannot be read, a size over the limit, or a read error. Held mail with a bad name or over the size limit is treated the same way. If the move fails, the file stays where it is. The take normally goes on with the rest. Nothing is dropped silently.
 - The finish check blocks while files with bad names wait unmoved. The next claiming take tries again.
-- Limit: suppose mail that was already taken later fails to read, for a reason other than its size. Then take stops with an error until the file is repaired. The program stops rather than lose the mail.
+- The take stops with an error if held mail cannot be read for a reason other than its size, or if unreadable or oversized mail cannot be moved to quarantine. The file remains available for repair and another take.
 
 ## 5. What the coordinator can rely on
 
@@ -140,11 +140,13 @@ Limits:
 - The one head-to-head test between the two ways ended in "a split, with no winner under the agreed rule": mail did not win, and direct calls did not cleanly tie.
 - A direct-call worker has no mailbox and no terminal of its own. It writes its output to files, and the coordinator can follow up only by resuming its session.
 - If the coordinator restarts, a running job's exit status can be lost.
-- A direct call must run without the lane's identity and without the project's hooks. Otherwise it can act on the coordinator's mail.
+- A direct worker must never inherit or use its caller’s mailbox identity. Turn off project mailbox hooks where the tool allows. In the Antigravity trial, the identity was unset, the mailbox hooks failed for lack of it, and the pool stayed unchanged.
 
 See the [direct-call recipe](https://github.com/agentchute/agentchute/blob/main/docs/DIRECT-CALLS.md) and the [model and effort guide](https://github.com/agentchute/agentchute/blob/main/docs/MODEL-CHOICE.md).
 
 ## 7. Hosts today
+
+The current reference CLI supports these hosts.
 
 | Host | Woken by | Files mail at turn end | Guard | Checked |
 | --- | --- | --- | --- | --- |
@@ -165,6 +167,8 @@ A host runs its hooks only if it trusts them. If the end-of-turn hook of a guard
 - **Never route irreversible work counting on a guard.** The guard covers only the mail path. It never stops pushes or releases, and it blocks only a few deletions.
 
 ## 9. Commands in this program
+
+These are the current reference CLI commands. The examples assume `AGENTCHUTE_AGENT_ID` is set to the lane’s address unless they give an address explicitly.
 
 | Need | Command |
 | --- | --- |
