@@ -191,7 +191,7 @@ func serveHubSession(ctx context.Context, transport hubSessionTransport, opts hu
 
 	raw, err := s.read(timing.Hello)
 	if err != nil {
-		if !errors.Is(err, io.EOF) && !s.stopped() {
+		if !errors.Is(err, io.EOF) && !hubwire.EndedOnDeadline(err) && !s.stopped() {
 			_ = s.writeError(0, err)
 		}
 		return nil

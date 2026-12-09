@@ -421,14 +421,14 @@ func TestReceiveOutputFailure(t *testing.T) {
 				}
 				if row == "remote-read-ahead" {
 					// Hold the client renderer at A until the independent hub
-					// producer has claimed B. This selects a legal interleaving.
+					// producer removes B's inbox name after linking its claimed copy.
 					deadline := time.Now().Add(2 * time.Second)
 					for {
-						_, err := os.Stat(filepath.Join(cfg.AgentClaimedDir("bob"), b.Filename))
-						if err == nil {
+						_, err := os.Stat(filepath.Join(cfg.AgentInboxDir("bob"), b.Filename))
+						if os.IsNotExist(err) {
 							break
 						}
-						if !os.IsNotExist(err) || time.Now().After(deadline) {
+						if err != nil || time.Now().After(deadline) {
 							t.Fatalf("waiting for hub claim of B: %v", err)
 						}
 						time.Sleep(time.Millisecond)
