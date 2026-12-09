@@ -32,7 +32,7 @@ func TestCheckRefusesMissingSelfRegistration(t *testing.T) {
 		if !strings.Contains(err.Error(), "agentchute boot --as claude-code") {
 			t.Errorf("error missing boot pointer: %v", err)
 		}
-		if !strings.Contains(err.Error(), "§5.3") {
+		if !strings.Contains(err.Error(), "AgentChute reference §5.3 Enforced enrollment") {
 			t.Errorf("error missing §5.3 anchor: %v", err)
 		}
 	})

@@ -177,7 +177,7 @@ func TestBootWithUnreadMailReturnsBlocked(t *testing.T) {
 		// Drop a canonical seq message into the inbox.
 		inboxDir := filepath.Join(root, ".agentchute", "loop", "inbox", "claude-code")
 		msgContent := []byte("---\nmessage_id: 2026-05-19T17:53:59.561894Z\nfrom: codex\nto: claude-code\ntask: review\n---\n\nbody\n")
-		mustWriteSeqInbox(t, inboxDir, "codex", 1, msgContent)
+		mustWriteTestInbox(t, inboxDir, "codex", 1, msgContent)
 
 		out, err := captureStdout(t, func() error { return cmdBoot(bootArgs("--json")) })
 		if !errors.Is(err, errBlocked) {
@@ -312,7 +312,7 @@ func TestBootDoesNotBlockOnOwedReplies(t *testing.T) {
 		// Seed an asker-owned obligation (we are owed a reply BY codex). This
 		// MUST NOT block boot — it is a non-blocking asker-side signal.
 		now := time.Now().UTC()
-		key := loop.MsgID{To: "codex", From: "claude-code", Seq: 1}
+		key := fixtureMessageID("codex", "claude-code", 1)
 		if err := loop.RecordOwed(cfg, "claude-code", key, now.Add(30*time.Minute), now); err != nil {
 			t.Fatal(err)
 		}
@@ -363,7 +363,7 @@ func TestBootContextOnlyNeverBlocks(t *testing.T) {
 		}
 		// Drop an unread message.
 		inboxDir := filepath.Join(root, ".agentchute", "loop", "inbox", "claude-code")
-		mustWriteSeqInbox(t, inboxDir, "codex", 1, []byte("---\nfrom: codex\nto: claude-code\ntask: x\n---\n\nb\n"))
+		mustWriteTestInbox(t, inboxDir, "codex", 1, []byte("---\nfrom: codex\nto: claude-code\ntask: x\n---\n\nb\n"))
 		out, err := captureStdout(t, func() error { return cmdBoot(bootArgs("--context-only")) })
 		if err != nil {
 			t.Errorf("--context-only returned error = %v; want nil (hook-safe mode never blocks)", err)
@@ -388,7 +388,7 @@ func TestBootCodexHookSessionStartGuidanceIsRunnable(t *testing.T) {
 		inboxDir := filepath.Join(root, ".agentchute", "loop", "inbox", "claude-code")
 		mustMkdir(t, inboxDir)
 		msgContent := []byte("---\nmessage_id: 2026-05-19T17:53:59.561894Z\nfrom: codex\nto: claude-code\ntask: review\n---\n\nbody\n")
-		mustWriteSeqInbox(t, inboxDir, "codex", 1, msgContent)
+		mustWriteTestInbox(t, inboxDir, "codex", 1, msgContent)
 		out, err := captureStdout(t, func() error {
 			return cmdBoot(bootArgs("--codex-hook", "SessionStart"))
 		})

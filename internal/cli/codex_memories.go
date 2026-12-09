@@ -8,7 +8,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -344,9 +343,6 @@ type laneProcess struct {
 var listServeChildren = scanServeChildren
 
 func scanServeChildren(servePID int) ([]laneProcess, error) {
-	if runtime.GOOS == "windows" {
-		return nil, nil
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), codexHelpProbeTimeout)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "ps", "-axo", "pid=,ppid=").Output()

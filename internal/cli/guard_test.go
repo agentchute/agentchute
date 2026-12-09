@@ -51,7 +51,7 @@ func TestGuardLatchSetOnRedeliveredResidueDisplay(t *testing.T) {
 		// .claimed, with no latch (as if the guard had been off, or the
 		// process crashed before ever setting one).
 		claimedDir := cfg.AgentClaimedDir("bob")
-		mustWriteSeqInbox(t, claimedDir, "alice", 1, []byte("---\nfrom: alice\nto: bob\n---\n\nresidue\n"))
+		mustWriteTestInbox(t, claimedDir, "alice", 1, []byte("---\nfrom: alice\nto: bob\n---\n\nresidue\n"))
 
 		t.Setenv("AGENTCHUTE_SERVE_TOKEN", "tok-2")
 		t.Setenv("AGENTCHUTE_GUARD", "1")
@@ -410,7 +410,7 @@ func TestGuardMutatedDenyListStillDeniesAgentchuteSubcommands(t *testing.T) {
 }
 
 func TestGuardDenyReasonExplainsHowToReply(t *testing.T) {
-	for _, want := range []string{"§15", "claimed mail", "write the message to a file", "agentchute send", "--body-file", "one separate command"} {
+	for _, want := range []string{"AgentChute reference §15 Security Considerations", "claimed mail", "write the message to a file", "agentchute send", "--body-file", "one separate command"} {
 		if !strings.Contains(guardDenyReason, want) {
 			t.Errorf("missing %q in %q", want, guardDenyReason)
 		}

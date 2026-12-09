@@ -397,8 +397,8 @@ func TestRecheckReplaysEveryUncommittedMessageUnderAnyLatchState(t *testing.T) {
 			withCwd(t, root, func() {
 				clearGuardEnv(t)
 				claimedDir := cfg.AgentClaimedDir("bob")
-				mustWriteSeqInbox(t, claimedDir, "alice", 1, []byte("---\nfrom: alice\nto: bob\n---\n\nresidue one\n"))
-				mustWriteSeqInbox(t, claimedDir, "alice", 2, []byte("---\nfrom: alice\nto: bob\n---\n\nresidue two\n"))
+				mustWriteTestInbox(t, claimedDir, "alice", 1, []byte("---\nfrom: alice\nto: bob\n---\n\nresidue one\n"))
+				mustWriteTestInbox(t, claimedDir, "alice", 2, []byte("---\nfrom: alice\nto: bob\n---\n\nresidue two\n"))
 				if tc.latch != "" {
 					if err := loop.SetGuardLatch(cfg, "bob", tc.latch); err != nil {
 						t.Fatal(err)
@@ -443,9 +443,9 @@ func TestRecheckAfterResidueReadFailureDisplaysTheUnseenResidue(t *testing.T) {
 			withCwd(t, root, func() {
 				clearGuardEnv(t)
 				claimedDir := cfg.AgentClaimedDir("bob")
-				mustWriteSeqInbox(t, claimedDir, "alice", 1, []byte("---\nfrom: alice\nto: bob\n---\n\nresidue one\n"))
-				mustWriteSeqInbox(t, claimedDir, "alice", 2, []byte("---\nfrom: alice\nto: bob\n---\n\nresidue two\n"))
-				blocked := filepath.Join(claimedDir, loop.MsgID{From: "alice", Seq: tc.unreadable}.Filename())
+				mustWriteTestInbox(t, claimedDir, "alice", 1, []byte("---\nfrom: alice\nto: bob\n---\n\nresidue one\n"))
+				mustWriteTestInbox(t, claimedDir, "alice", 2, []byte("---\nfrom: alice\nto: bob\n---\n\nresidue two\n"))
+				blocked := filepath.Join(claimedDir, fixtureMessageID("", "alice", tc.unreadable).Filename())
 				if err := os.Chmod(blocked, 0o000); err != nil {
 					t.Fatal(err)
 				}
@@ -469,7 +469,7 @@ func TestRecheckAfterResidueReadFailureDisplaysTheUnseenResidue(t *testing.T) {
 					t.Fatalf("retry after the residue became readable must be allowed in the same session: %v", err)
 				}
 				for _, seq := range []uint64{1, 2} {
-					name := loop.MsgID{From: "alice", Seq: seq}.Filename()
+					name := fixtureMessageID("", "alice", seq).Filename()
 					if !strings.Contains(second, redeliveredHeader(name)) {
 						t.Errorf("retry did not display %s:\n%s", name, second)
 					}

@@ -28,7 +28,7 @@ import (
 // is deleted; presence is registration `last_seen` age plus a live serve
 // claim) — so the asker never waits on a corpse.
 //
-// KEY: the primary key is the trusted committed old or new message identity.
+// KEY: the primary key is the trusted committed message identity.
 // From == the asker (== the ledger owner); To == the recipient the asker is
 // owed a reply by.
 
@@ -43,97 +43,42 @@ const MaxOwedLedgerBytes = 4 << 20
 // by --reply-by.
 const ReplyOwedDeadline = 30 * time.Minute
 
-// OwedIdentity is either supported committed message identity.
-type OwedIdentity interface {
-	OwedKey() OwedKey
-}
-
-// OwedKey is the comparable dual-format obligation key.
-type OwedKey struct {
-	To     string
-	From   string
-	Seq    uint64
-	Stamp  string
-	Suffix string
-}
-
-// OwedKey converts a legacy message identity into an obligation key.
-func (m MsgID) OwedKey() OwedKey {
-	return OwedKey{To: m.To, From: m.From, Seq: m.Seq}
-}
-
-// OwedKey converts a timestamp message identity into an obligation key.
-func (t TsID) OwedKey() OwedKey {
-	return OwedKey{To: t.To, From: t.From, Stamp: t.Stamp, Suffix: t.Suffix}
-}
-
-// OwedKey satisfies OwedIdentity.
-func (k OwedKey) OwedKey() OwedKey { return k }
-
-// Equal reports whether two obligation identities have the same exact form and
-// components.
-func (k OwedKey) Equal(other OwedIdentity) bool {
-	return k == other.OwedKey()
-}
-
-// RefString renders the reference matching this key's identity form.
-func (k OwedKey) RefString() string {
-	if k.Seq > 0 {
-		return (MsgID{To: k.To, From: k.From, Seq: k.Seq}).RefString()
-	}
-	return (TsID{To: k.To, From: k.From, Stamp: k.Stamp, Suffix: k.Suffix}).RefString()
-}
-
-func validateOwedKey(key OwedKey) error {
-	if err := ValidateAgentID(key.To); err != nil {
-		return fmt.Errorf("to: %w", err)
-	}
-	if err := ValidateAgentID(key.From); err != nil {
-		return fmt.Errorf("from: %w", err)
-	}
-
-	hasSeq := key.Seq > 0
-	hasTsFields := key.Stamp != "" || key.Suffix != ""
-	if hasSeq && hasTsFields {
-		return fmt.Errorf("both seq and timestamp identities are set")
-	}
-	if hasSeq {
-		return nil
-	}
-	if !hasTsFields {
-		return fmt.Errorf("neither seq nor timestamp identity is set")
-	}
-	if _, ok := ParseStamp(key.Stamp); !ok || !tsSuffixRE.MatchString(key.Suffix) {
-		return fmt.Errorf("invalid timestamp identity")
-	}
-	return nil
-}
-
 // OwedEntry is one outstanding obligation. From=asker (ledger owner),
-// To=recipient owing the reply; exactly one identity form must be present.
+// To=recipient owing the reply; Stamp and Suffix identify the delivery.
 type OwedEntry struct {
 	To         string    `json:"to"`
 	From       string    `json:"from"`
-	Seq        uint64    `json:"seq,omitempty"`
-	Stamp      string    `json:"stamp,omitempty"`
-	Suffix     string    `json:"suffix,omitempty"`
+	Stamp      string    `json:"stamp"`
+	Suffix     string    `json:"suffix"`
 	By         time.Time `json:"by"` // deadline; By < now => expired (dead-recipient signal).
 	RecordedAt time.Time `json:"recorded_at"`
 }
 
 // Key returns the committed delivery identity this obligation is keyed on.
-func (e OwedEntry) Key() OwedKey {
-	return OwedKey{To: e.To, From: e.From, Seq: e.Seq, Stamp: e.Stamp, Suffix: e.Suffix}
+func (e OwedEntry) Key() TsID {
+	return TsID{To: e.To, From: e.From, Stamp: e.Stamp, Suffix: e.Suffix}
 }
 
 // MatchesRef reports whether this entry is keyed by the supplied identity.
-func (e OwedEntry) MatchesRef(key OwedIdentity) bool {
+func (e OwedEntry) MatchesRef(key TsID) bool {
 	return e.Key().Equal(key)
 }
 
-// OwedLedger is the JSON shape of <loop>/state/<asker>/owed.json.
+// OwedLedger separates active obligations from records awaiting explicit cleanup.
 type OwedLedger struct {
-	Owed []OwedEntry `json:"owed"`
+	Owed    []OwedEntry
+	Retired []RetiredOwedEntry
+}
+
+// RetiredOwedEntry keeps the original JSON until the asker applies clean --owed.
+type RetiredOwedEntry struct {
+	Ref string
+	raw json.RawMessage
+}
+
+// RetiredOwedWarning reports sequence-only obligations to the ledger owner.
+func RetiredOwedWarning(count int) string {
+	return fmt.Sprintf("%d retired sequence-number reply obligation(s) remain in the ledger. Run agentchute clean --owed to preview removal.", count)
 }
 
 // owedPath returns the asker's `.owed` ledger path (asker-owned, under the
@@ -142,7 +87,7 @@ func owedPath(cfg *Config, asker string) string {
 	return filepath.Join(cfg.AgentStateDir(asker), "owed.json")
 }
 
-// LoadOwedLedger reads the asker's ledger. A missing file is not an error
+// LoadOwedLedger retains sequence-only records separately for cleanup. A missing file is not an error
 // (returns an empty ledger). Parse errors, oversized files, and NON-CANONICAL
 // entries are surfaced — defense-in-depth so a hand-edited/peer-corrupted state
 // file cannot reach the gate with a path-escaping or unclearable value.
@@ -161,17 +106,31 @@ func LoadOwedLedger(cfg *Config, asker string) (*OwedLedger, error) {
 	if len(data) == 0 {
 		return &OwedLedger{Owed: []OwedEntry{}}, nil
 	}
-	var ledger OwedLedger
-	if err := json.Unmarshal(data, &ledger); err != nil {
+	var file struct {
+		Owed []json.RawMessage `json:"owed"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
 		return nil, fmt.Errorf("parse owed ledger %s: %w", path, err)
 	}
-	if ledger.Owed == nil {
-		ledger.Owed = []OwedEntry{}
-	}
-	for i, e := range ledger.Owed {
-		if err := validateOwedKey(e.Key()); err != nil {
+	ledger := OwedLedger{Owed: make([]OwedEntry, 0, len(file.Owed))}
+	for i, raw := range file.Owed {
+		var row struct {
+			OwedEntry
+			Seq uint64 `json:"seq"`
+		}
+		if err := json.Unmarshal(raw, &row); err != nil {
 			return nil, fmt.Errorf("parse owed ledger %s: entry %d: %w", path, i, err)
 		}
+		if row.Seq > 0 && row.Stamp == "" && row.Suffix == "" &&
+			ValidateAgentID(row.To) == nil && row.From == asker {
+			ref := fmt.Sprintf("to-%s_from-%s_seq-%020d", row.To, row.From, row.Seq)
+			ledger.Retired = append(ledger.Retired, RetiredOwedEntry{Ref: ref, raw: raw})
+			continue
+		}
+		if err := row.Key().Validate(); err != nil {
+			return nil, fmt.Errorf("parse owed ledger %s: entry %d: %w", path, i, err)
+		}
+		ledger.Owed = append(ledger.Owed, row.OwedEntry)
 	}
 	return &ledger, nil
 }
@@ -184,10 +143,16 @@ func SaveOwedLedger(cfg *Config, asker string, ledger *OwedLedger) error {
 	if ledger == nil {
 		return fmt.Errorf("SaveOwedLedger: ledger is nil")
 	}
-	if ledger.Owed == nil {
-		ledger.Owed = []OwedEntry{}
+	rows := make([]any, 0, len(ledger.Owed)+len(ledger.Retired))
+	for _, e := range ledger.Owed {
+		rows = append(rows, e)
 	}
-	data, err := json.MarshalIndent(ledger, "", "  ")
+	for _, e := range ledger.Retired {
+		rows = append(rows, e.raw)
+	}
+	data, err := json.MarshalIndent(struct {
+		Owed []any `json:"owed"`
+	}{rows}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("marshal owed ledger: %w", err)
 	}
@@ -196,18 +161,14 @@ func SaveOwedLedger(cfg *Config, asker string, ledger *OwedLedger) error {
 }
 
 // RecordOwed records an obligation when asker sends a reply_required message
-// keyed by either committed identity form. Re-recording the same key is a no-op.
+// keyed by the committed identity. Re-recording the same key is a no-op.
 // Runs under withAgentLock(asker). `now` is injectable for deterministic
 // recorded_at.
-func RecordOwed(cfg *Config, asker string, identity OwedIdentity, by, now time.Time) error {
+func RecordOwed(cfg *Config, asker string, key TsID, by, now time.Time) error {
 	if err := ValidateAgentID(asker); err != nil {
 		return err
 	}
-	if identity == nil {
-		return fmt.Errorf("RecordOwed: identity is nil")
-	}
-	key := identity.OwedKey()
-	if err := validateOwedKey(key); err != nil {
+	if err := key.Validate(); err != nil {
 		return fmt.Errorf("RecordOwed: %w", err)
 	}
 	if key.From != asker {
@@ -226,7 +187,6 @@ func RecordOwed(cfg *Config, asker string, identity OwedIdentity, by, now time.T
 		ledger.Owed = append(ledger.Owed, OwedEntry{
 			To:         key.To,
 			From:       key.From,
-			Seq:        key.Seq,
 			Stamp:      key.Stamp,
 			Suffix:     key.Suffix,
 			By:         by.UTC(),
@@ -236,16 +196,12 @@ func RecordOwed(cfg *Config, asker string, identity OwedIdentity, by, now time.T
 	})
 }
 
-// ClearOwed discharges the obligation keyed by either supported identity form.
+// ClearOwed discharges the obligation keyed by the committed identity.
 // A non-matching key removes nothing. Clearing an absent key is idempotent.
-func ClearOwed(cfg *Config, asker string, identity OwedIdentity) error {
+func ClearOwed(cfg *Config, asker string, key TsID) error {
 	if err := ValidateAgentID(asker); err != nil {
 		return err
 	}
-	if identity == nil {
-		return fmt.Errorf("ClearOwed: identity is nil")
-	}
-	key := identity.OwedKey()
 	return withAgentLock(cfg, asker, func() error {
 		ledger, err := LoadOwedLedger(cfg, asker)
 		if err != nil {

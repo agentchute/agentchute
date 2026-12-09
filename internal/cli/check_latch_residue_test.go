@@ -30,7 +30,7 @@ func TestGuardLatchArmsOverUnreadableClaimedResidue(t *testing.T) {
 		clearGuardEnv(t)
 		// A crashed prior turn: mail already claimed, no latch left behind.
 		claimedDir := cfg.AgentClaimedDir("bob")
-		mustWriteSeqInbox(t, claimedDir, "alice", 1, []byte("---\nfrom: alice\nto: bob\n---\n\nresidue\n"))
+		mustWriteTestInbox(t, claimedDir, "alice", 1, []byte("---\nfrom: alice\nto: bob\n---\n\nresidue\n"))
 
 		entries, err := os.ReadDir(claimedDir)
 		if err != nil {

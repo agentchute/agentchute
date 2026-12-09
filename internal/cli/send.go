@@ -31,8 +31,7 @@ var sendStdin = os.Stdin
 //     obligation (the sole reply-obligation mechanism, v0.9.0).
 //   - --reply-to:   emits the `in_reply_to` frontmatter ref. When the asker
 //     consumes this reply, their `.owed` obligation for the referenced
-//     identity discharges (ClearOwed, check.go — both ref grammars are
-//     accepted). There is NO recipient-side ledger — reply obligations are
+//     identity discharges (ClearOwed). There is NO recipient-side ledger — reply obligations are
 //     asker-owned only.
 //   - --json:       structured output (filename, path).
 func cmdSend(args []string) error {
@@ -51,7 +50,7 @@ func cmdSendWithOp(args []string, send sendOperation) error {
 	fs.StringVar(&fromID, "from", "", "sender agent id (or $AGENTCHUTE_AGENT_ID)")
 	fs.StringVar(&toID, "to", "", "recipient agent id")
 	fs.StringVar(&body, "body", "", "message body markdown; if empty, body is read from stdin")
-	fs.StringVar(&bodyFile, "body-file", "", "read the body verbatim from this file (no shell redirection; the only multi-line body form that works while the §15 guard latch is held)")
+	fs.StringVar(&bodyFile, "body-file", "", "read the body verbatim from this file (no shell redirection; the only multi-line body form that works while the guard latch is held (AgentChute reference §15 Security Considerations))")
 	fs.StringVar(&replyTo, "reply-to", "", "prior message ref this is replying to (emitted as in_reply_to; discharges the asker's .owed obligation when they consume it)")
 	fs.BoolVar(&ask, "ask", false, "set reply_required: true and prepend `## ASK` heading to the body")
 	fs.DurationVar(&replyBy, "reply-by", 0, "with --ask: override the owed-reply deadline (e.g. 1h; default 30m)")
@@ -200,15 +199,9 @@ func cmdSendWithOp(args []string, send sendOperation) error {
 		// to the next spelling someone reasonably chooses; the rule itself
 		// stays a prose covenant, not a mechanically checkable one.
 		body = applyAskHeading(body)
-		// Self-send + --ask is a loop hazard per AGENTCHUTE.md §6.4: the
-		// sender immediately owes itself a reply. The combination is
-		// legitimate (e.g., a deliberate scratch obligation) so we deliver
-		// the message, but emit a stderr warning so the operator pauses on
-		// the unusual shape. Replies (via --reply-to) MUST NOT propagate
-		// --ask — that's the protocol invariant that keeps automated
-		// agents from looping. Real-bake-driven, codex review aligned.
+		// A self-ask is valid, but repeating --ask on replies can create a loop.
 		if fromID == toID {
-			fmt.Fprintf(os.Stderr, "warning: self-send with --ask creates a self-reply obligation; per AGENTCHUTE.md §6.4 your reply MUST NOT propagate --ask\n")
+			fmt.Fprintf(os.Stderr, "warning: self-send with --ask creates a self-reply obligation; omit --ask when replying to avoid a reply loop\n")
 		}
 	}
 
@@ -306,7 +299,7 @@ func cmdSendWithOp(args []string, send sendOperation) error {
 	}
 
 	// Asker-owned obligation (protocol-v2 / Gate 5): when we ASK for a reply,
-	// record that WE are owed a reply to (to=recipient, from=us, seq) by a
+	// record that WE are owed a reply to the committed delivery by a
 	// deadline. This is the NEW obligation authority — held ASKER-side in `.owed`
 	// (not the recipient's pending ledger), surfaced by our OWN gate as a
 	// non-blocking dead-recipient warning. The recipient echoes id.RefString() as

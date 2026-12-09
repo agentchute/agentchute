@@ -241,6 +241,28 @@ func TestRegisterRefusesWhenLiveElsewhereUnlessTheTokenMatches(t *testing.T) {
 	}
 }
 
+func TestRegisterRequiresCurrentServeTokenBeforePublication(t *testing.T) {
+	cfg := newPool(t)
+	vendor := "test"
+	lease, err := loop.AcquireServeLease(cfg, "reviewer")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := loop.ReleaseLease(lease); err != nil {
+		t.Fatal(err)
+	}
+	req := RegisterReq{Vendor: &vendor, ServeToken: lease.Token}
+	_, err = RegisterWithPrecommitValidation(cfg, Context{ActorID: "reviewer"}, req, time.Now(), func(RegisterResp) error {
+		return errors.New("registration reached publication after release")
+	})
+	if !errors.Is(err, loop.ErrFenced) {
+		t.Fatalf("register after release = %v, want ErrFenced", err)
+	}
+	if _, err := os.Stat(cfg.AgentRegistrationPath("reviewer")); !os.IsNotExist(err) {
+		t.Fatalf("unexpected registration after release: %v", err)
+	}
+}
+
 // Sweep is boot's discriminator, and its ORDER matters (C11): register self
 // first, then sweep peers, so the caller's own row is never the one swept.
 func TestRegisterSweepsOnlyWhenAskedAndOnlyAfterTheWrite(t *testing.T) {

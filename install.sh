@@ -89,7 +89,7 @@ detect_os() {
 		Darwin) printf 'darwin' ;;
 		Linux)  printf 'linux' ;;
 		MINGW*|MSYS*|CYGWIN*)
-			err "Windows is not supported natively; use WSL (the Linux binary works there)."
+			err "No native Windows build is available. Run this installer in a Linux distribution under WSL."
 			;;
 		*) err "unsupported OS: $uname_s" ;;
 	esac

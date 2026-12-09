@@ -3,7 +3,6 @@ package hubclient
 import (
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -86,9 +85,6 @@ func TestProbeStderrKeepsTheTailAndNothingMore(t *testing.T) {
 // streams and then echoes the nonce. Without the incremental scanner this row
 // retains 4 MiB and reports the wrong verdict.
 func TestRunProbeCommandSurvivesAFloodingHost(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell stand-in for ssh")
-	}
 	const nonce = "deadbeefdeadbeefdeadbeefdeadbeef"
 	dir := t.TempDir()
 	script := "#!/bin/sh\n" +

@@ -3,6 +3,7 @@ package op
 import (
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -54,6 +55,15 @@ func TestChannelTickHeartbeatsSweepsAndCounts(t *testing.T) {
 	enroll(t, cfg, "sender")
 	deliver(t, cfg, "sender", "runner-test", "body")
 
+	// A hub-backed runner must cue a retired name held across an upgrade.
+	held := cfg.AgentClaimedDir("runner-test")
+	if err := os.MkdirAll(held, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(held, "from-sender_seq-00000000000000000001.md"), []byte("held"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
 	// The row is gone; the heartbeat must bring it back.
 	if err := os.Remove(cfg.AgentRegistrationPath("runner-test")); err != nil {
 		t.Fatal(err)
@@ -75,8 +85,8 @@ func TestChannelTickHeartbeatsSweepsAndCounts(t *testing.T) {
 	if len(resp.Swept) != 1 || resp.Swept[0] != "dead-peer" {
 		t.Fatalf("swept = %v, want the dead peer", resp.Swept)
 	}
-	if resp.Pending != 1 || resp.Skipped != 0 {
-		t.Fatalf("counts = %d/%d, want 1 pending", resp.Pending, resp.Skipped)
+	if resp.Pending != 1 || resp.Skipped != 1 {
+		t.Fatalf("counts = %d/%d, want 1 pending and 1 malformed", resp.Pending, resp.Skipped)
 	}
 }
 

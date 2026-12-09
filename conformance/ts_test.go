@@ -108,28 +108,17 @@ func TestTS3_CollisionRetry(t *testing.T) {
 	})
 }
 
-// DR1 — during the migration window a lister must recognize BOTH the OLD
-// (to,from,seq) grammar and the NEW (v2.5 plan B7) timestamp grammar, and
-// must classify anything else as garbage (never silently misparsed as
-// either). Mirrors the reference implementation's single dual-read choke
-// point (parseAnyInboxName).
-func TestDR1_DualReadListing(t *testing.T) {
-	v := vectorByID(t, "DR1", "dual_read_listing")
-	for _, name := range v.OldNames {
-		kind, from := classifyInboxName(name)
-		if kind != "old" || from == "" {
-			t.Errorf("old-format name %q classified as (%s, from=%q), want (old, non-empty from)", name, kind, from)
+// DR1 checks listing against canonical and retired filename examples.
+func TestDR1_TimestampListing(t *testing.T) {
+	v := vectorByID(t, "DR1", "timestamp_listing")
+	for _, name := range v.ValidNames {
+		if _, _, _, ok := parseTsFilename(name); !ok {
+			t.Errorf("rejected canonical name %q", name)
 		}
 	}
-	for _, name := range v.NewNames {
-		kind, from := classifyInboxName(name)
-		if kind != "new" || from == "" {
-			t.Errorf("new-format name %q classified as (%s, from=%q), want (new, non-empty from)", name, kind, from)
-		}
-	}
-	for _, name := range v.GarbageNames {
-		if kind, _ := classifyInboxName(name); kind != "garbage" {
-			t.Errorf("garbage name %q classified as %q, want garbage", name, kind)
+	for _, name := range v.InvalidNames {
+		if _, _, _, ok := parseTsFilename(name); ok {
+			t.Errorf("accepted malformed name %q", name)
 		}
 	}
 }

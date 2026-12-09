@@ -474,7 +474,11 @@ func eventOf(raw hubwire.RawFrame) (op.Event, error) {
 		if err := raw.Decode(&frame); err != nil {
 			return op.Event{}, err
 		}
-		return op.NewOwedEvent(op.OwedEvent{To: frame.To, From: frame.From, Seq: frame.Seq, Stamp: frame.Stamp, Suffix: frame.Suffix, By: frame.By, RecordedAt: frame.RecordedAt, Ref: frame.Ref}), nil
+		key := loop.TsID{To: frame.To, From: frame.From, Stamp: frame.Stamp, Suffix: frame.Suffix}
+		if err := key.Validate(); err != nil {
+			return op.Event{}, fmt.Errorf("invalid owed-item identity: %w", err)
+		}
+		return op.NewOwedEvent(op.OwedEvent{To: frame.To, From: frame.From, Stamp: frame.Stamp, Suffix: frame.Suffix, By: frame.By, RecordedAt: frame.RecordedAt, Ref: key.RefString()}), nil
 	case "ack-item":
 		var frame hubwire.AckItem
 		if err := raw.Decode(&frame); err != nil {

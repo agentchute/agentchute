@@ -131,7 +131,7 @@ func TestClaimNoArchiveMutatesNothing(t *testing.T) {
 		t.Fatalf(".claimed = %d files, want none", n)
 	}
 	warns := c.notes(NoteWarn)
-	if len(warns) != 1 || !strings.HasPrefix(warns[0], "1 non-§6.1 file(s) in inbox; --no-archive suppressed §11 enforcement:") {
+	if len(warns) != 1 || !strings.HasPrefix(warns[0], "1 malformed filename(s) in inbox (AgentChute reference §6.1 Message identity & ordering); --no-archive suppressed quarantine (AgentChute reference §11.1 Enforcement action):") {
 		t.Fatalf("warn notes = %v, want the suppressed-enforcement report", warns)
 	}
 	if !strings.Contains(warns[0], "\n  not-a-protocol-name.md") {
@@ -166,8 +166,8 @@ func TestClaimQuarantinesProtocolViolations(t *testing.T) {
 	}
 	warns := c.notes(NoteWarn)
 	if len(warns) != 2 ||
-		!strings.HasPrefix(warns[0], "quarantined not-a-protocol-name.md (malformed §6.1 filename) -> ") ||
-		!strings.Contains(warns[1], "(malformed §6.4 frontmatter:") {
+		!strings.HasPrefix(warns[0], "quarantined not-a-protocol-name.md (malformed filename, AgentChute reference §6.1 Message identity & ordering) -> ") ||
+		!strings.Contains(warns[1], "(malformed frontmatter, AgentChute reference §6.4 Message envelope:") {
 		t.Fatalf("warn notes = %v", warns)
 	}
 	// A quarantined message is never claimed, but it still counts against

@@ -144,7 +144,7 @@ func TestDoctorSpecFreshnessMatchesEmbeddedSpec(t *testing.T) {
 // fixed anything.
 func TestDoctorSpecFreshnessWarnsOnStaleSpec(t *testing.T) {
 	cfg := newDoctorCfg(t)
-	if err := os.WriteFile(filepath.Join(cfg.ControlRepo, "AGENTCHUTE.md"), []byte("# AGENTCHUTE.md\n\nstale copy\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(cfg.ControlRepo, "AGENTCHUTE.md"), []byte("# AGENTCHUTE.md\n<!-- agentchute-spec v1 -->\n\nold specification\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 
@@ -560,6 +560,13 @@ func TestDoctorTemplatedBinaryReferenceBlocksWhenNothingResolves(t *testing.T) {
 	}
 }
 
+func TestDoctorMissingInboxCitesEnrollment(t *testing.T) {
+	got := checkInboxState(newDoctorCfg(t), "codex")
+	if got.Severity != severityBlocker || !strings.Contains(got.Message, "AgentChute reference §5.3 Enforced enrollment") {
+		t.Errorf("missing inbox should block and cite the enrollment rule, got %+v", got)
+	}
+}
+
 func TestDoctorPerAgentChecksRunWithAgentID(t *testing.T) {
 	cfg := newDoctorCfg(t)
 	// Write a valid registration so the per-agent checks have something
@@ -954,7 +961,7 @@ func TestDoctorWarnsOnUnreadInboxNotBlocks(t *testing.T) {
 	if err := os.MkdirAll(inbox, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	mustWriteSeqInbox(t, inbox, "codex", 1,
+	mustWriteTestInbox(t, inbox, "codex", 1,
 		[]byte("---\nfrom: codex\nto: claude-code\ntask: x\n---\n\nb\n"))
 
 	r := runDoctorChecks(cfg, "claude-code", doctorOptions{Now: time.Now().UTC()})

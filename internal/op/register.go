@@ -206,6 +206,12 @@ func publishRegistrationOnce(cfg *loop.Config, agentID, vendor string, req Regis
 			return fmt.Errorf("agent id %q is live elsewhere; pick a distinct name (--as %s-2?)", agentID, agentID)
 		}
 
+		if req.ServeToken != "" {
+			if err := loop.VerifyFence(cfg, agentID, req.ServeToken); err != nil {
+				return err
+			}
+		}
+
 		reg = &loop.Registration{
 			AgentID:         agentID,
 			ProtocolVersion: loop.CurrentProtocolVersion,

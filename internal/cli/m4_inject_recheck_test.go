@@ -13,7 +13,7 @@ import (
 func TestHeldOnlyWakeSurvivesInjectionRecheck(t *testing.T) {
 	cfg, rt := newRetirementRuntime(t)
 	const id = "runner-test"
-	mustWriteSeqInbox(t, cfg.AgentClaimedDir(id), "peer", 2, []byte("held B"))
+	mustWriteTestInbox(t, cfg.AgentClaimedDir(id), "peer", 2, []byte("held B"))
 	// A's completion can arrive late after B replaced it. Both counts are one.
 	if err := loop.SaveReceiveCompletion(cfg, id, rt.lease.Token, loop.ReceiveSetOf([]string{"A"})); err != nil {
 		t.Fatal(err)
@@ -79,7 +79,7 @@ func TestInjectIfPendingSkipsWhenReceiveOutputCompleted(t *testing.T) {
 	defer rt.diag.close()
 
 	inbox := cfg.AgentInboxDir("runner-test")
-	mustWriteSeqInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\nto: runner-test\n---\n\nhi\n"))
+	mustWriteTestInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\nto: runner-test\n---\n\nhi\n"))
 	msgs, _, err := loop.ListInboxMessagesWithSkipped(inbox)
 	if err != nil {
 		t.Fatal(err)
@@ -115,7 +115,7 @@ func TestInjectIfPendingStillInjectsWhenMailPending(t *testing.T) {
 	defer rt.diag.close()
 
 	inbox := cfg.AgentInboxDir("runner-test")
-	mustWriteSeqInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\nto: runner-test\n---\n\nhi\n"))
+	mustWriteTestInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\nto: runner-test\n---\n\nhi\n"))
 	// Mail is genuinely still pending (never claimed).
 
 	rt.injectIfPending(receiveQueuedWake(t, rt, false))

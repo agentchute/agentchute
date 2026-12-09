@@ -88,6 +88,7 @@ func TestTsIDParsersRejectNonCanonicalForms(t *testing.T) {
 	validRef := "to-claude-code_from-codex_" + validStamp + "_r" + testTsSuffix
 
 	filenameCases := []string{
+		"from-codex_seq-00000000000000000001.md",
 		"",
 		"2026-07-30T18:24:15.123456Z_from-codex_r" + testTsSuffix + ".md",
 		"20260730T18241512345Z_from-codex_r" + testTsSuffix + ".md",
@@ -104,6 +105,7 @@ func TestTsIDParsersRejectNonCanonicalForms(t *testing.T) {
 	}
 
 	refCases := []string{
+		"to-claude-code_from-codex_seq-00000000000000000001",
 		"",
 		"to-claude-code_from-codex_2026-07-30T18:24:15.123456Z_r" + testTsSuffix,
 		"to-claude-code_from-codex_" + validStamp + "_r9F2c04aa71de4b02b6d1c33f08e95a17",

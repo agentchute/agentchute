@@ -2,6 +2,7 @@ package cli
 
 import (
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -229,7 +230,7 @@ func TestOwedFlip_RecordClearExpireGateWarn(t *testing.T) {
 
 	// Record a past-deadline obligation directly to exercise the expiry signal.
 	nowT := time.Now().UTC()
-	pastKey := loop.MsgID{To: "bob", From: "alice", Seq: 99}
+	pastKey := fixtureMessageID("bob", "alice", 99)
 	if err := loop.RecordOwed(cfg, "alice", pastKey, nowT.Add(-1*time.Hour), nowT.Add(-2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -351,7 +352,7 @@ func TestOwedFlip_ThirdPartyReplyDoesNotClear(t *testing.T) {
 
 // TestOwedFlip_UsesFilenameSenderNotFrontmatter pins the exact refactor
 // hazard the N1 fix's safety rests on: the discharge guard at check.go:259
-// must key off msg.Sender (filename-derived, validated by seqFilenameRE) and
+// must key off msg.Sender (filename-derived, validated by ParseTsFilename) and
 // never off the body frontmatter's `from:` field (unvalidated free text). A
 // hand-crafted message can disagree between the two -- `cmdSend` cannot
 // produce such a message (ComposeMessage always keeps them in sync), so both
@@ -365,7 +366,7 @@ func TestOwedFlip_UsesFilenameSenderNotFrontmatter(t *testing.T) {
 	})
 
 	// alice asks bob; alice is owed a reply specifically by bob.
-	arm := func() loop.OwedKey {
+	arm := func() loop.TsID {
 		withCwd(t, root, func() {
 			if err := cmdSend([]string{"--from", "alice", "--to", "bob",
 				"--ask", "--body", "please review"}); err != nil {
@@ -389,7 +390,7 @@ func TestOwedFlip_UsesFilenameSenderNotFrontmatter(t *testing.T) {
 	key1 := arm()
 	withCwd(t, root, func() {
 		body := "---\nfrom: carol\nin_reply_to: " + key1.RefString() + "\n---\n\nspoofed-frontmatter-real-bob-filename\n"
-		mustWriteSeqInbox(t, cfg.AgentInboxDir("alice"), "bob", 1, []byte(body))
+		mustWriteTestInbox(t, cfg.AgentInboxDir("alice"), "bob", 1, []byte(body))
 		if _, err := captureStdout(t, func() error { return cmdCheck([]string{"--as", "alice"}) }); err != nil {
 			t.Fatal(err)
 		}
@@ -412,7 +413,7 @@ func TestOwedFlip_UsesFilenameSenderNotFrontmatter(t *testing.T) {
 	key2 := arm()
 	withCwd(t, root, func() {
 		body := "---\nfrom: bob\nin_reply_to: " + key2.RefString() + "\n---\n\nreal-carol-filename-spoofed-frontmatter\n"
-		mustWriteSeqInbox(t, cfg.AgentInboxDir("alice"), "carol", 1, []byte(body))
+		mustWriteTestInbox(t, cfg.AgentInboxDir("alice"), "carol", 1, []byte(body))
 		if _, err := captureStdout(t, func() error { return cmdCheck([]string{"--as", "alice"}) }); err != nil {
 			t.Fatal(err)
 		}
@@ -544,70 +545,57 @@ func TestOwedFlip_UsesFilenameSenderNotFrontmatter_Timestamp(t *testing.T) {
 	}
 }
 
-func TestDualReadMixedInboxClaimsQuarantinesClearsAndMatchesRefs(t *testing.T) {
+func TestCheckQuarantinesRetiredNamesInInboxAndClaimed(t *testing.T) {
 	root, cfg := setupConsumeFixture(t)
-	now := time.Now().UTC()
-	oldOwed := loop.MsgID{To: "bob", From: "alice", Seq: 91}
-	newOwed := loop.TsID{
-		To:     "bob",
-		From:   "alice",
-		Stamp:  "20260730T182421000000Z",
-		Suffix: "88888888888888888888888888888888",
-	}
-	if err := loop.RecordOwed(cfg, "alice", oldOwed, now.Add(time.Hour), now); err != nil {
-		t.Fatal(err)
-	}
-	if err := loop.RecordOwed(cfg, "alice", newOwed, now.Add(time.Hour), now); err != nil {
-		t.Fatal(err)
-	}
-
-	oldMessage := loop.MsgID{To: "alice", From: "bob", Seq: 7}
-	newMessage := loop.TsID{
-		To:     "alice",
-		From:   "bob",
-		Stamp:  "20260730T182422000000Z",
-		Suffix: "99999999999999999999999999999999",
-	}
-	oldBody := "---\nfrom: bob\nreply_required: true\nin_reply_to: " + oldOwed.RefString() + "\n---\n\nold-format-body\n"
-	newBody := "---\nfrom: bob\nreply_required: true\nin_reply_to: " + newOwed.RefString() + "\n---\n\nnew-format-body\n"
-	mustWriteSeqInbox(t, cfg.AgentInboxDir("alice"), oldMessage.From, oldMessage.Seq, []byte(oldBody))
-	mustWriteTsInbox(t, cfg.AgentInboxDir("alice"), newMessage, []byte(newBody))
-	mustWrite(t, filepath.Join(cfg.AgentInboxDir("alice"), "garbage.md"), []byte("bad\n"))
-
-	var out string
+	const name = "from-bob_seq-00000000000000000001.md"
+	held := filepath.Join(cfg.AgentClaimedDir("alice"), name)
+	unread := filepath.Join(cfg.AgentInboxDir("alice"), name)
+	mustWrite(t, held, []byte("original held bytes"))
 	withCwd(t, root, func() {
-		var err error
-		out, err = captureStdout(t, func() error { return cmdCheck([]string{"--as", "alice"}) })
-		if err != nil {
+		clearGuardEnv(t)
+		runner := runnerRuntime{cfg: cfg, opts: runnerOptions{AgentID: "alice"}}
+		if !runner.hasPendingInboxMail() {
+			t.Fatal("held file did not trigger a check")
+		}
+		if _, err := captureStdout(t, func() error { return cmdGate([]string{"--as", "alice", "--before", "finish"}) }); !errors.Is(err, errBlocked) {
+			t.Fatalf("held-only finish gate: %v", err)
+		}
+		if _, err := captureStdout(t, func() error { return cmdAck([]string{"--as", "alice"}) }); err == nil {
+			t.Fatal("ack accepted unrecognized held mail")
+		}
+		mustWrite(t, unread, []byte("original unread bytes"))
+		for _, peek := range []bool{true, false} {
+			var args []string
+			if peek {
+				args = []string{"--no-archive"}
+			}
+			var out string
+			var err error
+			warnings := captureStderr(t, func() { out, err = checkAs(t, "alice", args...) })
+			if err != nil || !strings.Contains(warnings, filepath.Join(".claimed", name)) || strings.Contains(out, "original") {
+				t.Fatalf("peek=%t: err=%v warnings=%q output=%q", peek, err, warnings, out)
+			}
+			if peek {
+				if string(mustRead(t, held)) != "original held bytes" || string(mustRead(t, unread)) != "original unread bytes" {
+					t.Fatal("peek changed a source")
+				}
+			} else if strings.Count(warnings, "quarantined ") != 2 {
+				t.Fatalf("missing quarantine warnings: %s", warnings)
+			}
+		}
+		if _, err := captureStdout(t, func() error { return cmdGate([]string{"--as", "alice", "--before", "finish"}) }); err != nil {
 			t.Fatal(err)
 		}
 	})
-	for _, want := range []string{
-		"old-format-body",
-		"new-format-body",
-		oldMessage.RefString(),
-		newMessage.RefString(),
-	} {
-		if !strings.Contains(out, want) {
-			t.Fatalf("check output missing %q:\n%s", want, out)
-		}
+	entries, err := os.ReadDir(cfg.MalformedDir())
+	if err != nil || len(entries) != 2 {
+		t.Fatalf("quarantine entries=%v err=%v", entries, err)
 	}
-
-	claimed, err := loop.ListClaimedMessages(cfg.AgentClaimedDir("alice"))
-	if err != nil {
-		t.Fatal(err)
+	recovered := map[string]bool{}
+	for _, entry := range entries {
+		recovered[string(mustRead(t, filepath.Join(cfg.MalformedDir(), entry.Name())))] = true
 	}
-	if len(claimed) != 2 {
-		t.Fatalf("claimed messages = %#v, want old and timestamp messages", claimed)
-	}
-	if countMessageFiles(t, cfg.MalformedDir()) != 1 {
-		t.Fatalf("malformed count = %d, want quarantined garbage", countMessageFiles(t, cfg.MalformedDir()))
-	}
-	owed, err := loop.LoadOwedLedger(cfg, "alice")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(owed.Owed) != 0 {
-		t.Fatalf("old and timestamp obligations were not both discharged: %+v", owed.Owed)
+	if !recovered["original held bytes"] || !recovered["original unread bytes"] || countMessageFiles(t, cfg.ArchiveDir()) != 0 {
+		t.Fatalf("incorrect recovery: %v", recovered)
 	}
 }

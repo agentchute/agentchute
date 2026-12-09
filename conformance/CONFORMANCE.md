@@ -96,9 +96,7 @@ unchanged; only the delivery-side guarantee changed.
 - **`TestTS3_CollisionRetry`** — a delivery collision is refused, not
   deduped; the sender retries with a fresh id and the retry lands as a
   genuinely separate message (C4).
-- **`TestDR1_DualReadListing`** — during the migration window a lister
-  recognizes BOTH the old `(to,from,seq)` grammar and the new timestamp
-  grammar, and classifies anything else as garbage.
+- **`TestDR1_TimestampListing`** accepts canonical timestamp names and rejects sequence-number names and other malformed names.
 
 ### v2.5 plan B8 — one frontmatter grammar
 

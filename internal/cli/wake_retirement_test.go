@@ -115,7 +115,7 @@ func TestWakeRetiredWhenInboxDrainsWhileBusy(t *testing.T) {
 	startInjectLoop(t, rt)
 
 	inbox := cfg.AgentInboxDir("runner-test")
-	first := filepath.Join(inbox, loop.MsgID{From: "peer", Seq: 1}.Filename())
+	first := filepath.Join(inbox, fixtureMessageID("", "peer", 1).Filename())
 	mustWrite(t, first, []byte("---\nfrom: peer\nto: runner-test\n---\n\nhi\n"))
 
 	rt.pollOnce()
@@ -161,7 +161,7 @@ func TestWakeRetiredWhenInboxDrainsWhileBusy(t *testing.T) {
 	// A NEW period: mail again, child still busy. injectLoop must be free to
 	// take this attempt — had the old waiter still been parked, wakeCh would
 	// stay full behind it.
-	mustWriteSeqInbox(t, inbox, "peer", 2, []byte("---\nfrom: peer\nto: runner-test\n---\n\nagain\n"))
+	mustWriteTestInbox(t, inbox, "peer", 2, []byte("---\nfrom: peer\nto: runner-test\n---\n\nagain\n"))
 	rt.pollOnce()
 	a2 := rt.outstandingWake()
 	if a2 == nil || a2 == a1 || a2.recue {
@@ -200,7 +200,7 @@ func TestWakeRetiredWhenInboxDrainsWhileBusy(t *testing.T) {
 func TestWakeRetiredWhileStillQueuedDoesNotBlockNextPeriod(t *testing.T) {
 	cfg, rt := newRetirementRuntime(t)
 	inbox := cfg.AgentInboxDir("runner-test")
-	first := filepath.Join(inbox, loop.MsgID{From: "peer", Seq: 1}.Filename())
+	first := filepath.Join(inbox, fixtureMessageID("", "peer", 1).Filename())
 	mustWrite(t, first, []byte("first"))
 
 	rt.pollOnce() // a1 queued; deliberately NOT taken — injectLoop is "away"
@@ -215,7 +215,7 @@ func TestWakeRetiredWhileStillQueuedDoesNotBlockNextPeriod(t *testing.T) {
 	if rt.outstandingWake() != nil {
 		t.Fatal("observed-empty poll did not retire a1")
 	}
-	mustWriteSeqInbox(t, inbox, "peer", 2, []byte("second"))
+	mustWriteTestInbox(t, inbox, "peer", 2, []byte("second"))
 	rt.pollOnce() // new period: a2 must be both outstanding AND queued
 	a2 := rt.outstandingWake()
 	if a2 == nil || a2 == a1 {
@@ -239,7 +239,7 @@ func TestWakeDrainAndNewMailBetweenPollsStaysOnePeriod(t *testing.T) {
 	startInjectLoop(t, rt)
 
 	inbox := cfg.AgentInboxDir("runner-test")
-	first := filepath.Join(inbox, loop.MsgID{From: "peer", Seq: 1}.Filename())
+	first := filepath.Join(inbox, fixtureMessageID("", "peer", 1).Filename())
 	mustWrite(t, first, []byte("first"))
 	rt.pollOnce()
 	a1 := rt.outstandingWake()
@@ -251,7 +251,7 @@ func TestWakeDrainAndNewMailBetweenPollsStaysOnePeriod(t *testing.T) {
 	if err := os.Remove(first); err != nil {
 		t.Fatal(err)
 	}
-	mustWriteSeqInbox(t, inbox, "peer", 2, []byte("second"))
+	mustWriteTestInbox(t, inbox, "peer", 2, []byte("second"))
 	rt.pollOnce()
 	if got := rt.outstandingWake(); got != a1 {
 		t.Fatalf("a poll that never saw the inbox empty replaced the attempt: got %+v want %+v", got, a1)
@@ -276,7 +276,7 @@ func TestStaleWakeAttemptCannotTouchNewerPeriod(t *testing.T) {
 	pr := attachPTYPipe(t, rt)
 	inbox := cfg.AgentInboxDir("runner-test")
 
-	first := filepath.Join(inbox, loop.MsgID{From: "peer", Seq: 1}.Filename())
+	first := filepath.Join(inbox, fixtureMessageID("", "peer", 1).Filename())
 	mustWrite(t, first, []byte("first"))
 	rt.pollOnce()
 	a1 := rt.takeQueuedWake()
@@ -292,7 +292,7 @@ func TestStaleWakeAttemptCannotTouchNewerPeriod(t *testing.T) {
 	default:
 		t.Fatal("a1 was not retired by the observed-empty poll")
 	}
-	mustWriteSeqInbox(t, inbox, "peer", 2, []byte("second"))
+	mustWriteTestInbox(t, inbox, "peer", 2, []byte("second"))
 	rt.pollOnce()
 	a2 := rt.takeQueuedWake()
 	if a2 == nil || a2 == a1 {
@@ -354,7 +354,7 @@ func TestStaleWakeAttemptCannotTouchNewerPeriod(t *testing.T) {
 func TestWakeNotRetiredOnMalformedOnlyInbox(t *testing.T) {
 	cfg, rt := newRetirementRuntime(t)
 	inbox := cfg.AgentInboxDir("runner-test")
-	good := filepath.Join(inbox, loop.MsgID{From: "peer", Seq: 1}.Filename())
+	good := filepath.Join(inbox, fixtureMessageID("", "peer", 1).Filename())
 	mustWrite(t, good, []byte("good"))
 	mustWrite(t, filepath.Join(inbox, "not-a-seq-name.md"), []byte("body"))
 	rt.pollOnce()
@@ -384,7 +384,7 @@ func TestWakeNotRetiredOnFailedListing(t *testing.T) {
 	}
 	cfg, rt := newRetirementRuntime(t)
 	inbox := cfg.AgentInboxDir("runner-test")
-	mustWriteSeqInbox(t, inbox, "peer", 1, []byte("hi"))
+	mustWriteTestInbox(t, inbox, "peer", 1, []byte("hi"))
 	rt.pollOnce()
 	a := rt.takeQueuedWake()
 	if a == nil {
@@ -433,7 +433,7 @@ func TestWakeShutdownMidWaitExitsCleanly(t *testing.T) {
 		rt.injectLoop()
 	}()
 
-	mustWriteSeqInbox(t, cfg.AgentInboxDir("runner-test"), "peer", 1, []byte("hi"))
+	mustWriteTestInbox(t, cfg.AgentInboxDir("runner-test"), "peer", 1, []byte("hi"))
 	rt.pollOnce()
 	waitUntil(t, 2*time.Second, func() bool { return len(rt.wakeCh) == 0 }, "injectLoop never took the attempt")
 

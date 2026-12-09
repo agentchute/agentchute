@@ -64,7 +64,7 @@ func TestCheckQuarantinesMalformedFilenameWithoutCorrective(t *testing.T) {
 // sent to the (filename-known) sender.
 func TestCheckQuarantinesMalformedFrontmatterWithoutCorrective(t *testing.T) {
 	root, cfg := setupConsumeFixture(t)
-	mustWriteSeqInbox(t, cfg.AgentInboxDir("alice"), "bob", 1, []byte("---\nfrom: bob\nthis line has no colon\n---\n\nbody\n"))
+	mustWriteTestInbox(t, cfg.AgentInboxDir("alice"), "bob", 1, []byte("---\nfrom: bob\nthis line has no colon\n---\n\nbody\n"))
 
 	var stderrOut string
 	withCwd(t, root, func() {

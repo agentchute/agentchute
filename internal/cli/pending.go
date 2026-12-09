@@ -133,8 +133,10 @@ func cmdPending(args []string) error {
 					entry.Stale = true
 				}
 				entries = append(entries, entry)
+			case ev.Note != nil && ev.Note.Level == op.NoteWarn:
+				fmt.Fprintln(os.Stderr, "WARNING:", ev.Note.Msg)
 			case ev.Owed != nil:
-				owedEntries = append(owedEntries, loop.OwedEntry{To: ev.Owed.To, From: ev.Owed.From, Seq: ev.Owed.Seq, Stamp: ev.Owed.Stamp, Suffix: ev.Owed.Suffix, By: ev.Owed.By, RecordedAt: ev.Owed.RecordedAt})
+				owedEntries = append(owedEntries, loop.OwedEntry{To: ev.Owed.To, From: ev.Owed.From, Stamp: ev.Owed.Stamp, Suffix: ev.Owed.Suffix, By: ev.Owed.By, RecordedAt: ev.Owed.RecordedAt})
 			}
 			return nil
 		}
@@ -166,9 +168,12 @@ func cmdPending(args []string) error {
 				return fmt.Errorf("list inbox: %w", listErr)
 			}
 		}
-		malformed = len(skipped)
-		held = loop.HeldCount(cfg, agentID)
+		held, malformed = loop.HeldCounts(cfg, agentID)
+		malformed += len(skipped)
 		if owed, oerr := loop.LoadOwedLedger(cfg, agentID); oerr == nil {
+			if n := len(owed.Retired); n > 0 {
+				fmt.Fprintln(os.Stderr, "WARNING:", loop.RetiredOwedWarning(n))
+			}
 			owedEntries = owed.OutstandingOwed()
 		}
 		entries = make([]pendingEntry, 0, len(msgs))
@@ -228,7 +233,7 @@ func cmdPending(args []string) error {
 // special chars) so it can pass through the hook-envelope additionalContext
 // layers without further escaping.
 func needsBootMessage(agentID string) string {
-	return fmt.Sprintf("agentchute: agent %q is not registered yet. Run agentchute boot --as %s --vendor <vendor> before processing mail (AGENTCHUTE.md §5.3).", agentID, agentID)
+	return fmt.Sprintf("agentchute: agent %q is not registered yet. Run agentchute boot --as %s --vendor <vendor> before processing mail (AgentChute reference §5.3 Enforced enrollment).", agentID, agentID)
 }
 
 // pendingEntry is the structured record for a single unread message. Its
