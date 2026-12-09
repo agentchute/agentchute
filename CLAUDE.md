@@ -73,7 +73,7 @@ If something else genuinely Claude-Code-specific comes up (a tool sandbox quirk,
 
 ## Communication profile — reference & reminder
 
-Before you send or act on a task, review the **Agent-to-Agent Communication Rules** in [`AGENTS.md`](AGENTS.md) (v2.5 plan B9: one page, three rules — stable pointers, a verifiable done-when, explicit authorization for irreversible work; the six-label envelope and per-vendor presentation overlay this profile used to reference are gone). Then adapt per this profile (claude family — `guided`):
+Before you send or act on a task, review the **Agent-to-Agent Communication Rules** in [`AGENTS.md`](AGENTS.md). Then adapt per this profile (claude family — `guided`):
 
 - Rich structure is tolerated; you MAY reason privately through hard design/review before acting. Treat the stated done-when as the stop line — don't gold-plate past it.
 - Do not let a reasoning invitation become scope expansion — the done-when is the stop line.
