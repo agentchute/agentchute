@@ -86,7 +86,7 @@ This page is the protocol: what every participant and every implementation can r
 - One live runner owns an address.
   - A second launch under the same address is refused while the first still renews its claim.
   - After a clean stop, a replacement can start at once. After a crash, it waits until the old claim has gone 10 seconds without renewal; on the same machine, the old process must also be gone or the machine restarted.
-- A replaced runner's sends are refused. Its takes and filings are refused while the new owner's claim is fresh.
+- A replaced runner's sends are refused. With a client that supports fencing, the program also refuses its takes and filings while the new owner's claim is readable and fresh.
 - A command that inherited a lane's runner environment but runs outside that runner is refused (send, take, file) or warned about.
 - A tool or agent started inside a lane through the program's launcher runs without the lane's identity, so it cannot take, file or reply as the lane. A vendor tool started by its full path skips the launcher and inherits everything. Remove the lane's variables first, as the direct-call recipe does.
 - By default, Codex lanes start with Codex's shared daemon and its background memory feature turned off. The guard stops Codex threads outside the project from running mail commands.
