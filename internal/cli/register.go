@@ -170,7 +170,7 @@ func cmdRegister(args []string) error {
 	fs.SetOutput(io.Discard)
 
 	var agentID, vendor, host, controlRepo, loopDir, bio string
-	var announce bool
+	var announce, markAway, retireAway bool
 	var workingRepos repoListFlag
 	fs.StringVar(&agentID, "as", "", "agent id to act as (or $AGENTCHUTE_AGENT_ID)")
 	fs.StringVar(&vendor, "vendor", "", "vendor or origin (e.g., anthropic, openai, local, human)")
@@ -179,6 +179,8 @@ func cmdRegister(args []string) error {
 	fs.StringVar(&loopDir, "loop-dir", "", "loop dir path (or AGENTCHUTE_LOOP_DIR)")
 	fs.StringVar(&bio, "bio", "", "short self-description for the registration body (markdown allowed)")
 	fs.BoolVar(&announce, "announce", false, "after registering, send a direct enrollment notification to every existing peer")
+	fs.BoolVar(&markAway, "mark-away", false, "allow an existing local address to receive mail while away")
+	fs.BoolVar(&retireAway, "retire-away", false, "retire a marked local address and retain its mail")
 	fs.Var(&workingRepos, "working-repo", "additional repo this agent edits (repeatable)")
 
 	if err := fs.Parse(args); err != nil {
@@ -224,6 +226,15 @@ func cmdRegister(args []string) error {
 		return err
 	}
 
+	if markAway || retireAway {
+		if cfg.Remote != nil || agentID == "" || markAway == retireAway {
+			return registerUsage(fmt.Errorf("use one of --mark-away or --retire-away with an explicit --as in the local pool"))
+		}
+		if announce || opts.VendorProvided || opts.HostProvided || opts.BioProvided || len(workingRepos) != 0 {
+			return registerUsage(fmt.Errorf("address changes cannot be combined with registration updates"))
+		}
+		return loop.UpdateAwayAddress(cfg, agentID, retireAway)
+	}
 	agentID, err = resolveAgentID(agentID, cfg)
 	if err != nil {
 		return err
@@ -282,5 +293,5 @@ func cmdRegister(args []string) error {
 }
 
 func registerUsage(err error) error {
-	return fmt.Errorf("%w\nusage: agentchute register --as <agent-id> --vendor <vendor> [--host <name>] [--bio <text>] [--announce] [--working-repo <path>]... [--control-repo <path>] [--loop-dir <path>]", err)
+	return fmt.Errorf("%w\nusage: agentchute register --as <agent-id> [--mark-away | --retire-away | --vendor <vendor>] [--host <name>] [--bio <text>] [--announce] [--working-repo <path>]... [--control-repo <path>] [--loop-dir <path>]", err)
 }

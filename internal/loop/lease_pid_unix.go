@@ -29,3 +29,8 @@ var pidAlive = func(pid int) bool {
 	err = p.Signal(syscall.Signal(0))
 	return err == nil || errors.Is(err, syscall.EPERM)
 }
+
+// Retirement requires positive evidence of absence.
+func pidProvenGone(pid int) bool {
+	return errors.Is(syscall.Kill(pid, 0), syscall.ESRCH)
+}

@@ -14,3 +14,8 @@ package loop
 var pidAlive = func(pid int) bool {
 	return false
 }
+
+// Retirement requires positive evidence of absence.
+func pidProvenGone(pid int) bool {
+	return false
+}

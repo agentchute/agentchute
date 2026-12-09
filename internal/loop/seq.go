@@ -209,10 +209,16 @@ var ErrRecipientUnreadable = errors.New("loop: recipient's registration row exis
 // currently reachable enough to accept a send (B3, C29): registered, and if
 // so, how old its last heartbeat is relative to the pool's stale_after.
 type RecipientReachability struct {
-	LastSeen  time.Time     // parsed registration LastSeen.
-	Age       time.Duration // now - LastSeen, NOT clamped (a future-dated LastSeen reads as extra-fresh here — the safe direction for a delivery decision, unlike sweep's cleanup decision, C12/B1).
-	Threshold time.Duration // loop.StaleAfter(cfg) at the moment of the check.
-	Fresh     bool          // Age <= Threshold.
+	AcceptAway bool
+	LastSeen   time.Time     // parsed registration LastSeen.
+	Age        time.Duration // now - LastSeen, NOT clamped (a future-dated LastSeen reads as extra-fresh here — the safe direction for a delivery decision, unlike sweep's cleanup decision, C12/B1).
+	Threshold  time.Duration // loop.StaleAfter(cfg) at the moment of the check.
+	Fresh      bool          // Age <= Threshold.
+}
+
+// CanDeliver applies the same admission rule in preflight and at the link.
+func (r RecipientReachability) CanDeliver(allowAway bool) bool {
+	return r.Fresh || (allowAway && r.AcceptAway)
 }
 
 // CheckRecipientReachability reads to's registration WITHOUT taking any lock
@@ -237,7 +243,7 @@ func CheckRecipientReachability(cfg *Config, to string, now time.Time) (Recipien
 	}
 	threshold := StaleAfter(cfg)
 	age := now.UTC().Sub(reg.LastSeen.UTC())
-	return RecipientReachability{LastSeen: reg.LastSeen, Age: age, Threshold: threshold, Fresh: age <= threshold}, nil
+	return RecipientReachability{AcceptAway: reg.AcceptAway, LastSeen: reg.LastSeen, Age: age, Threshold: threshold, Fresh: age <= threshold}, nil
 }
 
 // ErrRecipientStale reports that DeliverUnderRecipientLock's re-check found
@@ -304,7 +310,11 @@ var afterRecipientLockHook func()
 // never call this from inside that lock's closure. Self-send (id.From==
 // id.To) would deadlock the non-reentrant flock instantly if the two were
 // ever held together (C8).
-func DeliverUnderRecipientLock(cfg *Config, id TsID, content []byte, serveToken string) (committedID TsID, committed bool, err error) {
+func DeliverUnderRecipientLock(cfg *Config, id TsID, content []byte, serveToken string) (TsID, bool, error) {
+	return deliverUnderRecipientLock(cfg, id, content, serveToken, nil)
+}
+
+func deliverUnderRecipientLock(cfg *Config, id TsID, content []byte, serveToken string, observed *RecipientReachability) (committedID TsID, committed bool, err error) {
 	// Reject a malformed/hostile identity BEFORE taking any lock (codex PR #99
 	// review: a bad Stamp/Suffix embedding a path separator or ".." must never
 	// reach filepath.Join — mirrors B3's "a typo'd --to must not even
@@ -322,13 +332,16 @@ func DeliverUnderRecipientLock(cfg *Config, id TsID, content []byte, serveToken 
 		if rerr != nil {
 			return rerr
 		}
-		if !rr.Fresh {
+		if !rr.CanDeliver(observed != nil) {
 			return &ErrRecipientStale{To: to, LastSeen: rr.LastSeen, Age: rr.Age, Threshold: rr.Threshold}
 		}
 		if serveToken != "" {
 			if err := VerifyFence(cfg, id.From, serveToken); err != nil {
 				return err
 			}
+		}
+		if observed != nil {
+			*observed = rr
 		}
 		attempt := id
 		for i := 0; i < maxLinkCollisionRetries; i++ {

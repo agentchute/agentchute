@@ -115,6 +115,7 @@ func registrationsOf(agents []op.StatusAgent) map[string]*loop.Registration {
 		regs[a.AgentID] = &loop.Registration{
 			AgentID:         a.AgentID,
 			LastSeen:        a.LastSeen,
+			AcceptAway:      a.AcceptAway,
 			Host:            a.Host,
 			ProtocolVersion: a.ProtocolVersion,
 		}
@@ -225,6 +226,9 @@ func registrationStatusLabel(cfg *loop.Config, reg *loop.Registration, now time.
 		age = 0
 	}
 	if age > loop.StaleAfter(cfg) {
+		if reg.AcceptAway {
+			return "away"
+		}
 		return "stale-would-sweep"
 	}
 	return "fresh"

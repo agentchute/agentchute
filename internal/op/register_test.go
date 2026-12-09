@@ -338,6 +338,7 @@ func TestRegisterAnnounceReportsSentTotalAndPerPeerWarnings(t *testing.T) {
 // `self-check` render from it, and a lossy view would silently blank a row.
 func TestRegistrationViewRoundTripsEveryField(t *testing.T) {
 	reg := &loop.Registration{
+		AcceptAway:      true,
 		AgentID:         "claude-code",
 		ProtocolVersion: loop.CurrentProtocolVersion,
 		Vendor:          "anthropic",
@@ -348,7 +349,7 @@ func TestRegistrationViewRoundTripsEveryField(t *testing.T) {
 		Body:            "a bio",
 	}
 	got := RegistrationViewOf(reg).Registration()
-	if got.AgentID != reg.AgentID || got.ProtocolVersion != reg.ProtocolVersion || got.Vendor != reg.Vendor ||
+	if got.AcceptAway != reg.AcceptAway || got.AgentID != reg.AgentID || got.ProtocolVersion != reg.ProtocolVersion || got.Vendor != reg.Vendor ||
 		got.ControlRepo != reg.ControlRepo || got.Host != reg.Host || !got.LastSeen.Equal(reg.LastSeen) ||
 		got.Body != reg.Body || strings.Join(got.WorkingRepos, ",") != strings.Join(reg.WorkingRepos, ",") {
 		t.Fatalf("round trip = %+v, want %+v", got, reg)

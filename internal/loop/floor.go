@@ -158,6 +158,12 @@ func MintSendStamp(cfg *Config, from string, now time.Time, serveToken string) (
 // serveToken behaves exactly as documented on MintSendStamp and
 // DeliverUnderRecipientLock (empty = intentionally unfenced).
 func SendTsMessageWithCommit(cfg *Config, from, to string, content []byte, serveToken string) (TsID, bool, error) {
+	return SendTsMessageObserved(cfg, from, to, content, serveToken, nil)
+}
+
+// SendTsMessageObserved allows a directed send to a marked address and returns
+// the observation made under its lock. A nil observation keeps fresh-only delivery.
+func SendTsMessageObserved(cfg *Config, from, to string, content []byte, serveToken string, observed *RecipientReachability) (TsID, bool, error) {
 	stamp, err := MintSendStamp(cfg, from, time.Now().UTC(), serveToken)
 	if err != nil {
 		return TsID{}, false, err
@@ -167,6 +173,5 @@ func SendTsMessageWithCommit(cfg *Config, from, to string, content []byte, serve
 		return TsID{}, false, err
 	}
 	id := TsID{To: to, From: from, Stamp: stamp, Suffix: suffix}
-	committedID, committed, err := DeliverUnderRecipientLock(cfg, id, content, serveToken)
-	return committedID, committed, err
+	return deliverUnderRecipientLock(cfg, id, content, serveToken, observed)
 }

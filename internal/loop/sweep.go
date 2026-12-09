@@ -224,7 +224,7 @@ func claimProvablyDead(cfg *Config, id string, now time.Time) bool {
 // file parses as a registration, or the file's mtime (C12) when it doesn't —
 // so a hand-corrupted or otherwise unparseable row is not immortal just
 // because ReadRegistration can't recover a last_seen from it. ok is false
-// only when the file itself is gone or unstatable.
+// for a marked address or when the file is gone or unstatable.
 //
 // A negative age (a future-dated last_seen — clock skew or a hand edit) is
 // clamped to an arbitrarily-large positive value rather than left negative
@@ -237,7 +237,7 @@ func claimProvablyDead(cfg *Config, id string, now time.Time) bool {
 // producing an unkillable ghost row.
 func registrationAge(path string, now time.Time) (age time.Duration, ok bool) {
 	if reg, err := ReadRegistration(path); err == nil {
-		return registrationAgeFrom(now, reg.LastSeen), true
+		return registrationAgeFrom(now, reg.LastSeen), !reg.AcceptAway
 	}
 	info, err := os.Stat(path)
 	if err != nil {

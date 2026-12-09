@@ -41,11 +41,12 @@ type SendReq struct {
 // Both are always present on the wire (empty when they did not occur), like
 // tick-ok's warnings.
 type SendResp struct {
-	Filename       string `json:"filename"`
-	Ref            string `json:"ref"`
-	Committed      bool   `json:"committed"`
-	DurabilityNote string `json:"durability_note"`
-	OwedNote       string `json:"owed_note"`
+	AwayLastSeen   *time.Time `json:"away_last_seen,omitempty"`
+	Filename       string     `json:"filename"`
+	Ref            string     `json:"ref"`
+	Committed      bool       `json:"committed"`
+	DurabilityNote string     `json:"durability_note"`
+	OwedNote       string     `json:"owed_note"`
 }
 
 // SendPreflight is Send's lock-free, non-mutating validation: the sender is
@@ -70,7 +71,7 @@ func SendPreflight(cfg *loop.Config, ctx Context, to string) error {
 		// sentinels, so these already satisfy errors.Is against the op set.
 		return err
 	}
-	if !rr.Fresh {
+	if !rr.CanDeliver(true) {
 		return staleAt(ErrRecipientStale, &loop.ErrRecipientStale{
 			To:        to,
 			LastSeen:  rr.LastSeen,
@@ -109,7 +110,14 @@ func SendPreflight(cfg *loop.Config, ctx Context, to string) error {
 // expressible on the wire at all. A seam whose local behavior cannot survive
 // its own transport is a seam defect, so the fact moved onto the response.
 func Send(cfg *loop.Config, ctx Context, req SendReq) (SendResp, error) {
-	return sendWithDelivery(cfg, ctx, req, loop.SendTsMessageWithCommit)
+	var observed loop.RecipientReachability
+	resp, err := sendWithDelivery(cfg, ctx, req, func(cfg *loop.Config, from, to string, content []byte, token string) (loop.TsID, bool, error) {
+		return loop.SendTsMessageObserved(cfg, from, to, content, token, &observed)
+	})
+	if resp.Committed && observed.AcceptAway {
+		resp.AwayLastSeen = &observed.LastSeen
+	}
+	return resp, err
 }
 
 // sendWithDelivery keeps the delivery dependency invocation-scoped. A hub

@@ -21,6 +21,7 @@ type StatusReq struct{}
 // The four registration-sourced fields keep the frontmatter's own key names, so
 // one field is never spelled two ways across views.
 type StatusAgent struct {
+	AcceptAway      bool                `json:"-"` // The local renderer reconstructs registrations. SSH renders Status directly.
 	Mailbox         *MailboxObservation `json:"mailbox,omitempty"`
 	AgentID         string              `json:"agent_id"`
 	LastSeen        time.Time           `json:"last_seen"`
@@ -81,6 +82,7 @@ func Status(cfg *loop.Config, ctx Context, _ StatusReq, emit func(Event) error) 
 		reg := regs[id]
 		resp.Agents = append(resp.Agents, StatusAgent{
 			AgentID:         reg.AgentID,
+			AcceptAway:      reg.AcceptAway,
 			LastSeen:        reg.LastSeen,
 			Host:            reg.Host,
 			ProtocolVersion: reg.ProtocolVersion,
@@ -127,6 +129,9 @@ func registrationStatusLabel(cfg *loop.Config, reg *loop.Registration, now time.
 		age = 0
 	}
 	if age > loop.StaleAfter(cfg) {
+		if reg.AcceptAway {
+			return "away"
+		}
 		return "stale-would-sweep"
 	}
 	return "fresh"
