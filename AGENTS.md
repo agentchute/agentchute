@@ -126,7 +126,7 @@ go test -race ./...
 go build ./...
 ```
 
-All six must pass — run them through `tools/test.sh` (E10).
+All six must pass — run them through `tools/test.sh` (E10). `-race` is not optional: CI and the release job both run it, and a race can fail the release job *after* a tag is pushed.
 
 **5. No unauthorized destructive or external actions.** Apply the tiered authority rule below: a current inbox task may authorize only its enumerated lane-local and repository-additive scopes; operator-reserved actions require direct operator confirmation in the acting lane's current user turn. "You mentioned this earlier" is not confirmation.
 
@@ -151,7 +151,7 @@ Apply to every response, all contexts:
 
 ## Coordinating with other agents in this repo
 
-The loop lives at `.agentchute/loop/`; follow the enrollment block above (`grok` loads this file, not `GROK.md`).
+The loop lives at `.agentchute/loop/`; follow the enrollment block above (`grok` loads this file, not `GROK.md`). **Each turn:** run `agentchute check --as "$AGENTCHUTE_AGENT_ID"` first (claims + displays), then process any messages.
 Gitignore check: `git check-ignore .agentchute/loop/agents/<your-id>.md` should print the path.
 
 ## Scope
@@ -209,7 +209,7 @@ Measured basis: the 2026-07-04 fleet retrospective (`docs/internal/retro-2026-07
 - **E7 Reply obligations stay scarce.** Send `--ask` only when the reply is genuinely needed to proceed; always reply with `--reply-to` so the asker's obligation discharges. When `pending` accumulates stale entries, run the owed-audit playbook — a mostly-overdue ledger is a dead warning signal.
 - **E8 Drain and act within the working turn.** On a wake cue, check and handle the displayed batch, replying with exact references where needed. If another cue arrives or a continue/commit/finish gate reports unread or malformed mail, re-check and handle the delta in the same working turn. Recognize replayed identities and act idempotently. Do not check repeatedly without cue or gate evidence. Guarded lanes leave archival and latch clearing to their normal ordered hook. Hookless lanes explicitly acknowledge completed batches. Inspect reply obligations and the relevant gate before reporting completion. Additional unread/malformed mail requires another consume/act pass, not a mandatory turn boundary. Other gate blockers retain their existing rules. Stale assignments still require sender confirmation. Old-binary fallback: a denied re-check requires the verified normal end-of-turn hook and its blocked-finish continuation. Do not bypass the latch or claim unfinished work complete. Document this as a compatibility limitation, not the intended flow.
 - **E9 AUTHORIZATION line for repository-additive work.** A task that authorizes a repository-additive action carries `AUTHORIZATION:` naming the exact commands and targets (e.g. `push new branch X; open PR from X to main; comment on PR #N`). The line never authorizes an operator-reserved scope such as merging, changing shared refs or data, tags/releases, credentials/accounts, or writes outside the named repository; those require direct operator confirmation to the acting lane (Rule 3). No `AUTHORIZATION:` line means local-only work.
-- **E10 Test-environment hygiene.** Run `tools/test.sh` instead of raw `go` commands: it strips leaked `AGENTCHUTE_*` env vars (avoiding false "serve lease fenced" failures under the runner) and runs §4.
+- **E10 Test-environment hygiene.** Run `tools/test.sh` instead of raw `go` commands: it strips leaked `AGENTCHUTE_*` env vars (avoiding false "serve lease fenced" failures under the runner) and runs §4. CI is the clean authority when local results look haunted.
   Scratch and proposal dirs stay outside `go test ./...` reach (own `go.mod`, or gitignored top-level dir).
 
 **Lane strengths (routing default, not a cage):** codex — implementation, deterministic gates, release mechanics when explicitly authorized · sonnet — senior design/security/runtime gates, not routine one-line diffs · gemini — prose/docs/web copy, no git mechanics · grok — optional bench, narrow pinned targets only · claude — integrator: merge/release authority, synthesis, delegates pair loops per E2.

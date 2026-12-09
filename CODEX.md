@@ -65,7 +65,7 @@ Hand-protocol path (no binary, manual inbox/archive): see [`AGENTCHUTE.md`](AGEN
 
 ## Codex-Specific Notes
 
-- Default posture: review first. Identify bugs, scope creep, behavioral regressions, missing tests, and unclear spec/code mismatches before drafting.
+- Default posture: review first. Identify bugs, scope creep, behavioral regressions, missing tests, and unclear spec/code mismatches before drafting. Findings: concise, `file:line` cited, ordered by severity.
 - Codex CLI loads `AGENTS.md`, not this file, so a rule codex lanes must follow belongs in `AGENTS.md`; this file adds notes for whoever reads it.
 
 ## Communication profile — reference & reminder
