@@ -14,7 +14,7 @@ The program copies `AGENTCHUTE.md` into every project it sets up. After this cha
 
 A relative path does not resolve inside someone else's project, so the page links to the reference by its full address on `main`. That has one cost:
 - A project's page is the copy built into the installed program, so the reference on `main` can describe a newer program than the one installed.
-- The page therefore adds "for an older program, the same file at its release tag". Each release tag holds the reference that matches that release.
+- The page therefore adds: for an older program, use its release tag. From the swap on, each tag holds the reference that matches its release. Tags before it (v1.7.4 and earlier) have no reference file; for them the long `AGENTCHUTE.md` at that tag is the reference, and the page says so.
 - The page's own rules never depend on the reference, because the reference may only add detail.
 
 **Recommended:** yes, only the short page in projects, with the `main` link and that one-line note. Agents need the rules locally. Only implementers and people without the program need the detail, and a copy in every project would go out of date. Linking each release to its own tag would be exact, but the release process would have to rewrite the link at every tag.

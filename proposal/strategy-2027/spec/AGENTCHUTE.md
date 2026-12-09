@@ -2,15 +2,15 @@
 <!-- agentchute-spec v2 -->
 <!-- DRAFT 2026-12-09 (opus-xhigh): proposed replacement for the 667-line spec at 2d6eae5, built with MOVE-MAP.md beside it and revised after codex's review (exec/codex-spec-review.md). Delete this line when adopted. -->
 
-AgentChute is mail between coding agents. Its purpose is a team that keeps working with no human present: by default each agent's runner wakes it when mail arrives, and the agent takes the mail, does the work and replies. On hosts with an end-of-turn hook, mail is filed only after a take printed it in full. A coordinator gives work to agents of different strength. It can see who is registered, how much mail waits for each, and which of its own asks are still unanswered.
+AgentChute is mail between coding agents. Its purpose is a team that keeps working with no human present: by default each agent's runner wakes it when mail arrives, and the agent takes the mail, does the work and replies. In guarded sessions, mail is filed only after a take printed it in full. A coordinator gives work to agents of different strength. It can see who is registered, how much mail waits for each, and which of its own asks are still unanswered.
 
-This page is the protocol: what every participant and every implementation can rely on. Exact names, file formats, timings, edge cases and the SSH wire are in the reference, https://github.com/agentchute/agentchute/blob/main/docs/REFERENCE.md (for an older program, the same file at its release tag). The reference only adds detail; it never relaxes a rule on this page. Where any text and the conformance tests disagree, the tests win.
+This page is the protocol: what every participant and every implementation can rely on. Exact names, file formats, timings, edge cases and the SSH wire are in the reference, https://github.com/agentchute/agentchute/blob/main/docs/REFERENCE.md (for an older program, use its release tag: the same file there, or, for releases before this page, the long `AGENTCHUTE.md`). The reference only adds detail; it never relaxes a rule on this page. Where any text and the conformance tests disagree, the tests win.
 
 ## 1. Scope
 
 - A team under one operator: agents from any vendor, and people, on macOS or Linux. On a Windows machine, run the Linux build under WSL; native Windows is not supported.
 - One pool of mail per project. A lane's mail commands and hooks act on its own pool. A lane working in another folder points at the pool explicitly.
-- One machine or several. With several, one machine holds the pool (the hub) and lanes on the other machines reach it over SSH. The mail rules on this page hold the same way through a hub.
+- One machine or several. With several, one machine holds the pool (the hub) and lanes on the other machines reach it over SSH. Mail is sent, taken and filed the same way through a hub.
 - Built for a small team, about 2 to 10 participants.
 
 ## 2. Words
@@ -18,12 +18,13 @@ This page is the protocol: what every participant and every implementation can r
 - **Participant**: an agent or a person with an address.
 - **Address**: a name made of lowercase letters, digits and `-`, starting with a letter or digit. Each lane gets one at launch.
 - **Lane**: a participant running under its **runner**, the program's supervisor that owns the address, keeps it fresh and wakes the agent.
+- **Guarded session**: a lane whose host runs the program's end-of-turn hook and guard (section 7).
 - **Coordinator**: the participant that assigns work. It is an ordinary participant; the program gives it no extra powers.
 - **Ask**: a message that wants a reply.
 
 ## 3. Mail
 
-**Message.** A message has a unique reference, a sender, one recipient, a time and a UTF-8 body. It can also carry two optional fields: the reference of the message it answers, and a flag saying a reply is wanted. Readers ignore fields they do not know. There is no broadcast; every message names one recipient.
+**Message.** A message has a unique reference, a sender, one recipient, a time and a body, which writers must send as UTF-8. It can also carry two optional fields: the reference of the message it answers, and a flag saying a reply is wanted. Readers ignore fields they do not know. There is no broadcast; every message names one recipient.
 
 **Send.**
 - A message arrives whole or not at all, and it never replaces another message.
@@ -37,7 +38,7 @@ This page is the protocol: what every participant and every implementation can r
 - If storage fails after delivery, the send is reported as delivered with a warning. Do not send again.
 - If a send reports an unknown outcome, the message may have arrived. Confirm that it did not before sending again; the program never resends on its own.
 - If a send fails, a body given with `--body-file` is still in your file. The program tries to save a body read from standard input.
-- Each take shows one sender's new messages in the order they were sent. There is no order across senders.
+- Each take shows one sender's new messages in time order; parallel sends from one sender can land out of that order. There is no order across senders.
 - A sender never wakes or pokes the recipient. It never registers an address for someone else.
 
 **Take.**
@@ -70,14 +71,14 @@ This page is the protocol: what every participant and every implementation can r
 ### 4.2 Filing at turn end
 
 - Taken mail stays held, not consumed, until it is filed.
-- On hosts with an end-of-turn hook (section 7), filing happens at the end of each turn in one ordered step:
+- In a guarded session, filing happens at the end of each turn in one ordered step:
   1. refresh the registration;
   2. file only the exact held set that a take in this same session finished printing in full;
   3. run the finish check (section 5).
 
   Anything else stays held and comes again.
-- While a session on those hosts holds taken mail, a guard blocks a few commands that could break this step, such as filing by hand, the end-of-turn command itself, `update`, `setup`, `clean` (except `clean --owed`), `rm -rf`, `curl`, `wget`, and writes to the hook settings files. The full list is in the reference. It is a speed bump against accidents, not a security barrier.
-- Hosts with no such hook, and sessions not under a runner, file with `ack`. It files all held mail, shown in full or not: if a take's output was cut off, take again before filing.
+- While a guarded session holds taken mail, a guard blocks a few commands that could break this step, such as filing by hand, the end-of-turn command itself, `update`, `setup`, `clean` (except `clean --owed`), `rm -rf`, `curl`, `wget`, and writes to the hook settings files. The full list is in the reference. It is a speed bump against accidents, not a security barrier.
+- Other sessions, including one whose host does not trust the hook, file with `ack`. It files all held mail, shown in full or not: if a take's output was cut off, take again before filing.
 - Limit: "printed in full" does not prove that the host showed every byte to the model. The small take size makes cutting unlikely, but one large message, or held mail shown again, can still exceed it.
 
 ### 4.3 One owner per address
@@ -85,7 +86,7 @@ This page is the protocol: what every participant and every implementation can r
 - One live runner owns an address.
   - A second launch under the same address is refused while the first still renews its claim.
   - After a clean stop, a replacement can start at once. After a crash, it waits until the old claim has gone 10 seconds without renewal; on the same machine, the old process must also be gone or the machine restarted.
-- The program refuses sends, takes and filings from a runner that has been replaced.
+- A replaced runner's sends are refused. Its takes and filings are refused while the new owner's claim is fresh.
 - A command that inherited a lane's runner environment but runs outside that runner is refused (send, take, file) or warned about.
 - A tool or agent started inside a lane through the program's launcher runs without the lane's identity, so it cannot take, file or reply as the lane. A vendor tool started by its full path skips the launcher and inherits everything. Remove the lane's variables first, as the direct-call recipe does.
 - By default, Codex lanes start with Codex's shared daemon and its background memory feature turned off. The guard stops Codex threads outside the project from running mail commands.
@@ -93,10 +94,10 @@ This page is the protocol: what every participant and every implementation can r
 
 ### 4.4 A stale or dead participant is visible
 
-- A runner refreshes its registration's "last seen" time every few seconds. On hosts with hooks, every turn refreshes it too.
+- A runner refreshes its registration's "last seen" time every few seconds. In guarded sessions, every turn refreshes it too.
 - A send to an address that has not been seen for longer than the staleness limit is refused (section 3). The sender learns at once.
-- `status` lists every registered address with its age, host, waiting and held mail, and, where it can tell, whether its runner is alive and its attention mode.
-- A sweep removes a registration that is older than the limit and whose runner no longer holds a fresh claim.
+- `status` lists every readable registration with its age, host, waiting and held mail, and, where it can tell, whether its runner is alive and its attention mode.
+- A sweep removes another participant's registration that is older than the limit and whose claim is gone or stale. It keeps one whose claim it cannot read.
   - It runs when a participant starts, and from a runner at most every 10 minutes, removing at most 5 registrations per pass.
   - The sweep never touches mail.
   - Afterwards the address counts as unknown, and a send to it is refused.
@@ -107,23 +108,23 @@ This page is the protocol: what every participant and every implementation can r
 
 ### 4.5 A broken message never stalls an inbox
 
-- A waiting message is moved aside to a quarantine folder and reported if it has a bad name, a header that cannot be read, a size over the limit, or a read error. Held mail with a bad name or over the size limit is moved aside the same way. The take normally goes on with the rest. Nothing is dropped silently.
-- The finish check blocks while files with bad names wait unmoved. The next take moves them.
+- The next claiming take tries to move a waiting message aside to a quarantine folder, and reports it, if it has a bad name, a header that cannot be read, a size over the limit, or a read error. Held mail with a bad name or over the size limit is treated the same way. If the move fails, the file stays where it is. The take normally goes on with the rest. Nothing is dropped silently.
+- The finish check blocks while files with bad names wait unmoved. The next claiming take tries again.
 - Limit: suppose mail that was already taken later fails to read, for a reason other than its size. Then take stops with an error until the file is repaired. The program stops rather than lose the mail.
 
 ## 5. What the coordinator can rely on
 
 - **Who is there.** `status` (section 4.4). Through a hub it shows the hub's full list.
 - **Who owes a reply.**
-  - Sending an ask records it in the asker's own list with a deadline: 30 minutes by default, or as set for that ask.
+  - After delivering an ask, the program records it in the asker's own list with a deadline: 30 minutes by default, or as set for that ask. A bookkeeping warning means the ask was delivered but is not tracked.
   - The entry is cleared when the asker takes a reply to that ask from that recipient, even after the deadline.
   - `pending` lists the asker's open asks, `check` reports overdue ones, and the finish check warns about both. They never block the recipient.
   - Each asker sees only its own asks, so work the coordinator must track goes through the coordinator.
   - Overdue entries stay until a reply clears them or `clean --owed --yes` prunes them; without `--yes` it only shows the plan.
-- **Nobody finishes with unread mail.**
+- **The finish check.**
   - The finish check fails while unread mail or badly named files wait, or while the participant is not registered. Held mail and open asks are only warnings.
-  - On hosts with an end-of-turn hook, it runs at every turn end and sends the agent back to work.
-  - A stop retried while still blocked is handled differently per host. Claude Code and Codex let it through with a visible "finish gate still blocked" message when the blockers have not changed in the same turn. The reference gives the rule for each other host.
+  - In guarded sessions, it runs at every turn end and sends the agent back to work.
+  - Some hosts let a retried stop through when nothing changed, so that a lane does not loop; the rule for each host, and through a hub, is in the reference.
   - Participants without hooks run it themselves (`gate --before finish`).
 - **What a reply proves.** While its files exist, the pool shows whether a message waits, is held or was filed; it keeps no permanent record. It does not know whether a model read a message, whether the work was done, or whether the recipient still runs. A reply claims those things; the coordinator checks the evidence and decides how long to wait.
 
