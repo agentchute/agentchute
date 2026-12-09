@@ -1,6 +1,6 @@
 # Questions for Alex about the short spec
 
-By opus-xhigh, 2026-12-09. These are three decisions only you can make. Each comes with my recommended answer. Everything else in `AGENTCHUTE.md` and `MOVE-MAP.md` follows the program as it is today, or your decisions of 2026-12-09.
+By opus-xhigh, 2026-12-09, revised the same day after codex's review. These are three decisions only you can make. Each comes with my recommended answer. Everything else in `AGENTCHUTE.md` and `MOVE-MAP.md` follows the program at the removal head (draft pull request 249), or your decisions of 2026-12-09.
 
 ## 1. Should the spec wait for the address that accepts mail while away?
 
@@ -10,12 +10,21 @@ The branch `slice/away-address` lets one address marked by the operator take mai
 
 ## 2. Should projects get only the short page?
 
-The program copies `AGENTCHUTE.md` into every project it sets up. After this change, that copy would be the short page. The long detail (file formats, hub wire, by-hand procedure) would live once, in the reference inside the AgentChute repository, and would not be copied into each project. The instruction blocks that `setup` writes would point there for the by-hand procedure, instead of to "AGENTCHUTE.md Appendix C".
+The program copies `AGENTCHUTE.md` into every project it sets up. After this change, that copy would be the short page. The long detail (file formats, hub wire, by-hand procedure, edge cases) would live once, in the reference inside the AgentChute repository, and would not be copied into each project. The instruction blocks that `setup` writes would point there for the by-hand procedure, instead of to "AGENTCHUTE.md Appendix C".
 
-**Recommended:** yes, only the short page in projects. Agents need the rules locally. Only implementers and people without the program need the detail, and a copy in every project would go out of date.
+A relative path does not resolve inside someone else's project, so the page links to the reference by its full address on `main`. That has one cost:
+- A project's page is the copy built into the installed program, so the reference on `main` can describe a newer program than the one installed.
+- The page therefore adds "for an older program, the same file at its release tag". Each release tag holds the reference that matches that release.
+- The page's own rules never depend on the reference, because the reference may only add detail.
+
+**Recommended:** yes, only the short page in projects, with the `main` link and that one-line note. Agents need the rules locally. Only implementers and people without the program need the detail, and a copy in every project would go out of date. Linking each release to its own tag would be exact, but the release process would have to rewrite the link at every tag.
 
 ## 3. Is this the same protocol, or a new version?
 
-The old opening claimed "Protocol v2 final" and said rules change only through a versioned process. The short page adds no new wire behaviour. It writes down, as requirements, what 1.7.4 already does: wake, filing at turn end, the coordinator's view. It drops the two things you decided to remove: Windows and old message names. The old dual-read note had already scheduled the old-name removal.
+The old opening claimed "Protocol v2 final" and said rules change only through a versioned process. The short page adds no new wire behaviour. It writes down, as requirements, what the program already does: wake, filing at turn end, the coordinator's view. It drops the two things you decided to remove: native Windows and old message names. The old dual-read note had already scheduled the old-name removal.
 
-**Recommended:** same protocol, no new version number. Keep the wire value (`v: 3`). Say in the release notes that the specification was rewritten and that the two decided removals took effect.
+There is one number that has to move: the document marker, from `agentchute-spec v1` to `v2`, together with the program's spec version (codex's recommendation).
+- The reason: `setup` treats a page with the same marker and different text as out of date, and replaces it with its own copy. With the marker left at v1, an older program running `setup` would quietly put the long page back.
+- With v2, an older program leaves the page alone. Its `doctor` warns that the page is newer than the program and says to upgrade.
+
+**Recommended:** same protocol. The hub wire stays at version 2 (accepting 1), and registrations keep `v: 3`. Only the document marker moves to v2. Say in the release notes that the specification was rewritten, that its marker moved for this reason, and that the two decided removals took effect.

@@ -1,23 +1,28 @@
 # Move map: today's AGENTCHUTE.md to the short spec and the reference
 
-By opus-xhigh, 2026-12-09. Source: `AGENTCHUTE.md` at `2d6eae5` (667 lines). "Line N" means line N of that file. The short spec is `spec/AGENTCHUTE.md` beside this file; "S§n" means its section n. Nothing here changes the program.
+By opus-xhigh, 2026-12-09. It was revised the same day after codex's review (`proposal/strategy-2027/exec/codex-spec-review.md`, 42 rows). Nothing here changes the program; the code changes the swap needs are listed at the end.
+
+**Sources:**
+- The long spec is `AGENTCHUTE.md` at `2d6eae5` (667 lines). "Line N" means line N of that file.
+- The lines the spec commit `b962fd3` rewrote are taken *by content* from `AGENTCHUTE.md` at the removal head `05e6f3e` (draft pull request 249). These are lines 182-184, 223, 246-247, 337, 339, 619-621, 637-640 and 645 at base.
+- The short spec is `spec/AGENTCHUTE.md` beside this file. "S§n" means its section n.
 
 ## How to use this map
 
-Build the reference as one file, `docs/REFERENCE.md`. That name is my proposal and the coordinator may change it; if so, change the one pointer in the short spec's opening paragraph to match. Use the twelve parts below, in this order. Each row of the table says which part a passage goes to.
+Build the reference as one file, `docs/REFERENCE.md`. The short spec links to it by full address, `https://github.com/agentchute/agentchute/blob/main/docs/REFERENCE.md`, because a relative path does not resolve inside someone else's project. If the file name changes, change that one link. Use the twelve parts below, in this order. Each row of the tables says which part a passage goes to.
 
 - **unchanged**: copy the lines verbatim. Apply only the edits named in the row.
 - **shortened**: keep the rules the row names, and drop the rest.
 - **stays**: the short spec already carries the behaviour. Copy the original text to the reference as well, so that no rule is lost.
 - **deleted**: copy nothing.
 
-Every part heading keeps today's section number in brackets, for example `## R2. Registration and ownership (was §5)`, and subsections keep their old numbers (`### §5.4 ...`). The program's messages cite those numbers (see "Pointers that break" below), and this keeps them findable.
+**Section numbers (coordinator ruling, taken from codex).**
+- Every part heading keeps today's section number, for example `## R2. Registration and ownership (was §5)`, and subsections keep their old numbers (`### §5.4 ...`).
+- Each program message must name the reference and its topic, not a bare number. Example: "see the AgentChute reference, §5.3 Enforced enrollment". A bare "§5.3" read inside a project would point at the wrong section of the short page.
 
-Before copying, apply the two decided removals everywhere:
-- Windows is not supported. Delete Windows and WSL mentions.
-- The old sequence-number name form (`from-<from>_seq-<020d>`, `to-<to>_from-<from>_seq-<020d>`) is no longer read. Delete it, along with phrases such as "either grammar" and "dual-read".
-
-Both removals are being made in the code on branch `chore/drop-windows-old-names`. Until that branch merges, the program still reads old names.
+**Before copying, apply the two decided removals everywhere:**
+- Native Windows is not supported. Delete native-Windows cells and clauses. Keep the separate guidance "On a Windows machine, run the Linux build under WSL" in R11, as the README at `05e6f3e` does.
+- The old sequence-number name form (`from-<from>_seq-<020d>`, `to-<to>_from-<from>_seq-<020d>`) is no longer read. Delete it, along with phrases such as "either grammar" and "dual-read". The program does both removals on draft pull request 249.
 
 Reference parts:
 - R1. Pool layout and discovery (was §3, §4, §14)
@@ -31,116 +36,174 @@ Reference parts:
 - R9. Hook templates and installation (was Appendix B)
 - R10. By-hand procedure (was Appendix C)
 - R11. Tested targets (was §2)
-- R12. Versions and tests (was the opening note and the executable-spec note)
+- R12. Versions, tests and history (was the opening note, the executable-spec note and Appendix D)
 
 ## Section by section
 
 | Lines | Today's section | Goes to | Reason |
 | --- | --- | --- | --- |
-| 1-2 | Title and `<!-- agentchute-spec v1 -->` marker | stays, verbatim, as the first two lines of the short spec | `setup` recognises the file by the `# AGENTCHUTE.md` line and decides whether to replace it by the marker version (`internal/cli/init.go:32`, `47`, `341-405`). The same marker with new content replaces older copies as "drift". A marker bump needs `specVersion` changed in the same commit. |
-| 4 | Opening note: Protocol v2 final, the v2.5 name break, `v: 3` | R12, shortened to three sentences | This is history. Keep these facts: the program writes `v: 3` on registrations and shows it as v2.5; rules change only through `CONTRIBUTING.md`; history is in `CHANGELOG.md`. |
-| 6-13 | Executable-spec note (vector names) | R12, unchanged; the short spec keeps one sentence ("the tests win") | The vector list is maintainer detail. |
-| 17-21 | §1 Purpose | stays (S intro, S§4.1); copy to R5 | Kept: pull only, a sender never wakes anyone, the runner wakes its own agent. The wake is now a stated requirement, not an aside. The history sentence about the deleted push machinery is deleted. |
-| 23-33 | §1 Protocol primitives | stays (S§3, S§4.3, S§4.4, S§5); copy to R3, unchanged | Each primitive becomes a behaviour on the page. The identity details (stamp, suffix, floor) live in R3. |
-| 35-42 | §1 Reference implementation | R1, unchanged | These are the file-store choices. Keep the pointers to `EXTENSIONS.md` and the `log` binding. |
-| 46-52 | §2 In scope | stays (S§1) | The old "substrate-defined pool locator" line moves to R1. |
-| 54-55 | §2 Out of scope | stays as S§10 "Not promised", rewritten | "Capability-based routing" now reads "no automatic choice of agent or model". The coordinator chooses (Alex's goal, S§6). |
-| 57-63 | §2 Tested targets: single host, hub, network mount | R11, unchanged | Fail-closed compatibility detail. |
-| 65-70 | §2 Tested-targets table | R11, unchanged except that the Windows cells are deleted | Windows is not supported (decided). |
+| 1-2 | Title and `<!-- agentchute-spec v1 -->` marker | The title stays verbatim as the short spec's first line. The marker becomes `<!-- agentchute-spec v2 -->`. | `setup` recognises the file by the `# AGENTCHUTE.md` line and replaces older markers as "drift". It keeps a newer marker (`internal/cli/init.go:32`, `47`, `341-405`). With v2, an older program running `setup` cannot rewrite the short page back to the long v1 page. `specVersion` moves to 2 in the same commit (see "Code changes"). The wire and registration versions do not change. |
+| 4 | Opening note: Protocol v2 final, the v2.5 name break, `v: 3` | R12, shortened to three sentences | Keep these facts: the program writes `v: 3` on registrations and shows it as v2.5; the document marker is a separate number; rules change only through `CONTRIBUTING.md`. |
+| 6-13 | Executable-spec note (vector names) | R12, unchanged; the short spec keeps one sentence ("the tests win") | Maintainer detail. |
+| 17-21 | §1 Purpose | stays (S intro, S§4.1); copy to R5 | Kept: pull only, a sender never wakes anyone, the runner wakes its own agent. The sentence about the deleted push machinery is deleted. |
+| 23-33 | §1 Protocol primitives | stays (S§3, S§4.3, S§4.4, S§5); copy to R3, unchanged | The identity details (stamp, suffix, floor) live in R3. |
+| 35-42 | §1 Reference implementation | R1, unchanged | Keep the pointers to `EXTENSIONS.md` and the `log` binding. |
+| 46-52 | §2 In scope | stays (S§1) | The "substrate-defined pool locator" line moves to R1. |
+| 54-55 | §2 Out of scope | stays as S§10 "Not promised", rewritten | "Capability-based routing" becomes "no automatic choice of agent or model". |
+| 57-63 | §2 Tested targets | R11, unchanged | |
+| 65-70 | §2 Tested-targets table | R11. Delete the native-Windows cells; keep "Linux under WSL" as its own row. | Codex: keep WSL apart from the Windows removal. |
 | 72-73 | §2 Concurrency and Access | stays (S§4.3); copy to R2, unchanged | |
-| 75-98 | §3 Layout | R1, unchanged; add one line `receive-completion.json  # proof that a take printed in full (§6.3)` under `state/<agent-id>/` | **Disagreement D6.** |
+| 75-98 | §3 Layout | R1, unchanged, plus `receive-completion.json` (see D6) | |
 | 100-105 | §3 Preservation on wipe | R1, unchanged | |
-| 107-128 | §4 Discovery | R1, unchanged; the short spec keeps one line (S§1) | Pool discovery is file layout, not behaviour. |
-| 130-142 | §5 opening, §5.1 fields, retired fields | R2; the retired-fields paragraph (line 140) is shortened to "Older rows may carry retired fields; readers ignore them (§6.5)." | The generic parser already ignores unknown keys. |
+| 107-128 | §4 Discovery | R1, unchanged; the short spec keeps one line (S§1) | |
+| 130-142 | §5 opening, §5.1 fields, retired fields | R2; shorten line 140 to "Older rows may carry retired fields; readers ignore them (§6.5)." | |
 | 144-149 | §5.2 File mechanics | R2, unchanged; change "Appendix C" to "R10" | |
-| 151-152 | §5.3 Enforced enrollment | stays (S§3 "sender is not registered", S§5 finish check); copy to R2, unchanged | Program messages cite "§5.3" (see "Pointers that break"). |
-| 154-167 | §5.4 Lease, fencing token, consume fence, ancestry check | stays as behaviour (S§4.3); copy to R2, unchanged | **Disagreement D3** (line 163). |
-| 171-180 | §6.1 Identity and ordering | stays (S§3: unique, whole, order per sender); copy to R3, unchanged | |
-| 182 | §6.1 Migration note (reading both name forms) | deleted | Decided by Alex on 2026-12-09: the old form is no longer read. |
-| 184 | Unrecognised names | R3, unchanged; delete "(either grammar)" | |
+| 151-152 | §5.3 Enforced enrollment | stays (S§3, S§5); copy to R2, unchanged | Program messages cite §5.3. |
+| 154-167 | §5.4 Lease, fencing token, consume fence, ancestry check | stays (S§4.3); copy to R2, unchanged | See D3 for line 163. |
+| 171-180 | §6.1 Identity and ordering | stays (S§3); copy to R3, unchanged | |
+| 182-184 | §6.1 migration note and unrecognised names | R3, **from `05e6f3e` by content**: the collision retry under a fresh suffix, and "An unrecognized filename in the inbox or its held mail is reported and quarantined by `check` (§11.1)." | `b962fd3`. |
 | 186-190 | §6.2 Sender flow | stays (S§3 Send); copy to R4, unchanged | |
-| 192-196 | §6.3 Steps 1-2: take, frame, budget, quarantine on take | stays (S§3 Take, S§4.5); copy to R4, unchanged | |
-| 198 | Taking again during a turn | stays (S§3 Take); copy to R4, unchanged | |
-| 200-201 | Steps 3-4: act, `ack` | stays (S§3 File, S§4.2); copy to R4, unchanged | |
-| 203 | Proof that a take printed in full | stays (S§4.2, with its limit); copy to R4, unchanged | |
-| 205-211 | Retention and the clean-up one-liner | R4, unchanged | Housekeeping. |
-| 213 | Backpressure | R4, shortened and corrected to: "A recipient's inbox grows only until its registration is older than `stale_after`; after that, sends are refused. Delete an abandoned mailbox with `clean --mailbox <id>`; it refuses a registered or live address." | **Disagreement D2.** |
+| 192-198 | §6.3 steps 1-2, taking again | stays (S§3 Take, S§4.5); copy to R4, unchanged | |
+| 200-203 | §6.3 steps 3-4; proof of printing in full | stays (S§3 File, S§4.2); copy to R4, unchanged | |
+| 205-211 | Retention and the clean-up one-liner | R4, unchanged | |
+| 213 | Backpressure | R4, replaced by the D2 text | |
 | 215 | `turn-end` order; benign duplicate on take | stays (S§4.2); copy to R4, unchanged | |
 | 217-221 | §6.4 Envelope | stays (S§3 Message); copy to R3, unchanged | |
-| 223 | Compatibility fields | R3, shortened: delete its last sentence (the old reference form) | Old form decided. |
-| 225-238 | Header (frontmatter) grammar | R3, unchanged | Only a file writer needs it. |
-| 240-241 | §6.5 Forward compatibility and size | stays (S§3: unknown fields ignored, 4 MiB); copy to R3, unchanged | |
-| 243-249 | §6.6 Reply obligations | stays (S§5 "Who owes a reply"); copy to R4, unchanged except that `seq` (lines 246, 247) becomes "message reference" | **Disagreement D5.** |
+| 223 | Compatibility fields | R3, from `05e6f3e` by content | `b962fd3` removed the old reference form. |
+| 225-238 | Header grammar | R3, unchanged | |
+| 240-241 | §6.5 Forward compatibility and size | stays (S§3); copy to R3, unchanged | |
+| 243-249 | §6.6 Reply obligations | stays (S§5); copy to R4 **from `05e6f3e`** (key `(to, from, timestamp, random-suffix)`). Add one sentence: "An entry in the retired sequence-only form is kept and reported by `pending`, `check` and the finish check until `clean --owed --yes` removes it; a reply never matches it and it never counts as overdue." | D5; the sentence describes `05e6f3e` (`internal/loop/owed.go:124-129`, `internal/op/cleanowed.go:57-71`). |
 | 253-254 | §7.1 Direct addressing | stays (S§3) | |
-| 256-267 | §7.2 Authority to change project state | stays (S§8, two sentences); copy to R8, unchanged | Needed by an unattended team: what allows an agent to act. |
-| 269-270 | §7.3 Identity and bridges | R2, unchanged | Our program's concern. |
-| 272-279 | §8 Wake: hosts with and without their own loop; the cue line | stays (S§4.1); copy to R5, unchanged | **Moved back on the page** (Alex's goal). |
-| 281 | Wake cue is best effort | stays (S§4.1 limits); copy to R5 with the Windows clause deleted | |
-| 283-287 | Pending-wake rules; remote runners | stays (S§4.1, in brief); copy to R5, unchanged | |
-| 289 | Muse identity file | R5, unchanged | One vendor's process model. |
-| 291-300 | §9 Presence, three time limits, clock skew | stays (S§4.4); copy to R6, unchanged | **Moved back on the page.** |
-| 302-310 | Four writers of `last_seen` | R6, unchanged | Differs per host. |
+| 256-267 | §7.2 Authority to change project state | stays (S§8); copy to R8, unchanged | The tiered destructive-authorization decision stays a project-policy pointer (`docs/decisions/delegated-destructive-authorization.md`), not a program guarantee. |
+| 269-270 | §7.3 Identity and bridges | R2, unchanged | |
+| 272-279 | §8 Wake and the cue line | stays (S§4.1); copy to R5, unchanged | |
+| 281 | Wake cue is best effort | stays (S§4.1); copy to R5; delete only the native-Windows clause | |
+| 283-287 | Pending-wake rules; remote runners | stays (S§4.1); copy to R5, unchanged | |
+| 289 | Muse identity file | R5, unchanged | |
+| 291-300 | §9 Presence, three time limits, clock skew | stays (S§4.4); copy to R6, unchanged | |
+| 302-310 | Four writers of `last_seen` | R6, unchanged | |
 | 312-320 | Lazy sweep and its triggers | stays (S§4.4); copy to R6, unchanged | |
-| 322 | "No watchdog" paragraph | R6: keep the first sentence; delete "A sender doesn't care whether the recipient is live (the message waits in the inbox regardless)"; keep the rest | **Disagreement D1.** |
-| 324-326 | §10 Watchdog (removed) | deleted | A pointer to removed machinery. No program message cites §10. |
-| 328-339 | §11 Quarantine | stays (S§4.5); copy to R4, unchanged except "(either grammar, §6.1)" becomes "(§6.1)" | Program messages cite "§11". |
-| 341-348 | §12 Non-goals | stays as S§10, rewritten | "No coordinator/router agents" contradicts Alex's goal. It becomes: the coordinator is an ordinary participant with no extra powers (S§2), and the program makes no automatic choice (S§6). "No cross-agent liveness tracking" becomes "nobody is told when a participant stops". The rest is kept. |
-| 350-352 | §13 Opening | R7, unchanged | Alex: the hub stays, as one binding. `docs/hub.md` stays the operator guide. |
-| 354-358 | §13.1 Name and carriage | R7, unchanged except the version: "version **1** (integer)" becomes "version 2, accepting 1" | **Disagreement D4.** |
+| 322 | "No watchdog" paragraph | R6, corrected per D1 | |
+| 324-326 | §10 Watchdog (removed) | deleted | No program message cites §10. |
+| 328-339 | §11 Quarantine | stays (S§4.5); copy to R4, with lines 337 and 339 **from `05e6f3e`** | R4 must name unread *and held* retired files, and keep the operator recovery text. Program messages cite §11. |
+| 341-348 | §12 Non-goals | S§10, rewritten. Copy to R7 and R12 unchanged: "no dynamic capability negotiation beyond the version handshake and the static registration field" and "sync or replication of pool state stays excluded from the reference program". | Codex "lost in the move": the short page now carries "no permanent delivery record" and "no capability negotiation beyond the version handshake". |
+| 350-352 | §13 Opening | R7, unchanged | `docs/hub.md` stays the operator guide. |
+| 354-358 | §13.1 Name and carriage | R7; version per D4 | |
 | 360-368 | §13.2 Framing | R7, unchanged | |
-| 370-384 | §13.3 Handshake | R7, unchanged except that "v1 is the only version at ship" is replaced by "v2 is current; v1 clients are still accepted" | **Disagreement D4.** The hub-upgrades-first rule is also in S§9. |
+| 370-384 | §13.3 Handshake | R7; version per D4 | |
 | 386-414 | §13.4 Vocabulary, `send`, notes | R7, unchanged | |
-| 416-423 | §13.5 Ambiguous send | stays (S§3 "No answer means unknown", S§9); copy to R7, unchanged | |
+| 416-423 | §13.5 Ambiguous send | stays (S§3, S§9); copy to R7, unchanged | |
 | 424-437 | §13.6 Disconnect after a claim; §13.7 Remote `turn-end` | R7, unchanged | |
-| 439-460 | §13.8 Timeouts, SSH authorization lifetime, one-shot masters | R7, unchanged | |
-| 462-504 | §13.9 Identity pinning; §13.9a Writers under a migrated hub tree | R7, unchanged | S§8 keeps "one key = one address". |
+| 439-460 | §13.8 Timeouts, authorization lifetime, one-shot masters | R7, unchanged | |
+| 462-504 | §13.9 Identity pinning; §13.9a | R7, unchanged | |
 | 506-566 | §13.10 Error codes | R7, unchanged | |
-| 568-569 | §14 Namespace | R1, shortened to "State lives under the fixed `.agentchute/loop` directory." | The old-namespace history is deleted. |
-| 573 | §15 Cooperative trust | stays (S§8); copy to R8, unchanged | |
-| 575 | Remote lanes add per-key pinning | stays (S§8); copy to R8, unchanged | |
-| 577-584 | Indirect prompt injection; bodies are untrusted; wrapper rule | stays (S§8); copy to R8, unchanged | |
-| 586 | Guard and its deny list | stays (S§4.2, list in one line); copy to R8, unchanged | **Moved back on the page.** |
-| 588 | Hub-command rule of the guard | R8, unchanged | |
-| 590 | Same-session re-check | stays (S§3 Take); copy to R8, unchanged | |
+| 568-569 | §14 Namespace | R1, shortened to "State lives under the fixed `.agentchute/loop` directory." | |
+| 573-590 | §15 trust, pinning, injection, guard, hub-command rule, re-check | stays (S§8, S§4.2, S§3); copy to R8, unchanged | |
 | 592-601 | Guard coverage per host | stays as the S§7 table; copy to R8, unchanged | |
-| 603 | Recovery from mixed hook trust | stays (S§7, one sentence); copy to R8, unchanged | |
-| 605 | Shared GitHub credential | R8, unchanged | Team practice, not protocol. |
-| 609-615 | Appendix B: hook templates, installation, stop loops | R9, unchanged | S§5 keeps the stop-loop release in one sentence. |
-| 617-649 | Appendix C: by-hand walkthrough | R10, replaced by codex's rewrite to current names (branch `chore/drop-windows-old-names`) | **Disagreement D7.** |
-| 651-667 | Appendix D: compatibility history | deleted | `CHANGELOG.md` and `docs/releases/` hold release history. None of it is a rule. |
+| 603 | Recovery from mixed hook trust | stays (S§7); copy to R8, unchanged | |
+| 605 | Shared GitHub credential | R8, unchanged | |
+| 609-615 | Appendix B: hook templates, installation, stop loops | R9, unchanged, plus the per-host retried-stop rule (row 35 below) | |
+| 617-649 | Appendix C: by-hand walkthrough | R10, **from `05e6f3e` by content** (D7), with one fix: the commit step's target is `archive/<consumed-ts>_to-<id>_<file>` from the loop root, not `../archive/` | Codex: the inherited `../archive/` points outside the loop (line 648; `ArchiveMessageDest` in `internal/loop/inbox.go`). |
+| 651-667 | Appendix D: compatibility history | R12 keeps one line linking to the history by full address: `https://github.com/agentchute/agentchute/blob/main/CHANGELOG.md` and `.../tree/main/docs/releases` | The short page promises history in the reference; this keeps that promise without copying it. |
 
 New on the short spec, with no source line above:
 - S§2 "Coordinator": Alex's goal of 2026-12-09.
-- S§5 "What the coordinator can rely on": gathered from §6.6, §9 and `internal/op/gate.go`.
-- S§6, giving work by strength: `DIRECT-CALLS.md` and `MODEL-CHOICE.md`. Where those two files will live on `main` is the coordinator's call; the short spec names them only.
-- S§7, hosts table: lines 592-601 and the enrollment text in `CLAUDE.md`.
-- S§9, commands: the program's own help.
+- S§5: gathered from §6.6, §9 and `internal/op/gate.go`.
+- S§6: `DIRECT-CALLS.md` and `MODEL-CHOICE.md`. The swap gives them final paths on `main` and full links on the page.
+- S§7: lines 592-601 and the enrollment text in `CLAUDE.md`.
+- S§9: the program's own help.
 
-## Where the long text and the code disagree
+## Codex's 42 rows: what the page does, and what the reference gets
 
-| # | Spec text | Code at `2d6eae5` | Fix in the reference |
-| --- | --- | --- | --- |
-| D1 | Line 322: "A sender doesn't care whether the recipient is live (the message waits in the inbox regardless)". | A send to a stale recipient is refused (`internal/op/send.go:60-81`, `internal/cli/send.go:459-462`). Line 189 of the same spec says so too. | Delete the sentence. |
-| D2 | Line 213: a dead inbox "grows without bound"; the remedy is removing its directory by hand. | Sends stop once the row is stale (D1). `clean --mailbox <id>` exists and refuses a registered or live address (`internal/cli/clean.go:182-303`). | Use the corrected text in the line 213 row. |
-| D3 | Line 163: every registration write from `serve` verifies the fencing token. | The heartbeat checks the token under the lock (`internal/loop/registration.go:219-222`). The self-repair write checks only `registrationLiveElsewhere` (`internal/op/register.go:205`, `281-286`), which compares tokens only while the claim is fresh, and skips the comparison when the claim is stale or unreadable. The removal map records codex's reproduction. A fix is on `slice/away-address`, unmerged. | Leave the text; it is the rule. Mark the gap until the fix merges. |
-| D4 | Lines 356 and 381: hub protocol "version 1", "v1 is the only version at ship". | `internal/hubwire/frame.go:15-16`: `Version = 2`, `MinVersion = 1`. Line 390 of the same spec describes v2. | Use the corrected text in the §13.1 and §13.3 rows. |
-| D5 | Lines 246-247: the open-ask ledger records `(to, from, seq)`. | The ledger keys on the full message identity: recipient, sender, timestamp and suffix for current names (`internal/loop/owed.go:52-68`). | Replace `seq` with "message reference". |
-| D6 | Lines 75-96: the `state/<agent-id>/` listing. | It omits `receive-completion.json` (`internal/loop/receive_completion.go:62`). | Add the line given in the §3 row. |
-| D7 | Lines 617-649: the by-hand procedure writes `from-<from>_seq-<020d>.md` names. | Today the program reads them (line 182). Once the old-name reading is removed, a file written this way will be quarantined. | Replace Appendix C with codex's current-name rewrite before or with that merge. |
-| D8 | Program messages that cite text the spec does not have. | `internal/cli/hub_errors.go:37` cites "§6.7"; the spec has no §6.7. `internal/cli/send.go:211` cites "§6.4" for "your reply MUST NOT propagate --ask"; §6.4 has no such rule. | This is a code fix, not a text fix. List it for codex. |
+Ways (coordinator's three):
+- **1**: rewritten on the page so it is true.
+- **2**: reworded so it does not overclaim; the edge goes to the reference.
+- **3**: left as it is; the precise form goes to the reference.
 
-## Pointers that break when the numbering changes
+Count: way 1, 13 rows; way 2, 26 rows; way 3, 3 rows.
 
-User-facing text cites today's section numbers. If the reference keeps the old numbers in its headings (as above), each message only needs "AGENTCHUTE.md" changed to the reference name; otherwise each needs a new pointer. Either way this is a code change, so it needs the coordinator's ruling.
+| # | Way | Page now | Reference gets (part) |
+| ---: | :---: | --- | --- |
+| 1 | 2 | intro: "by default each agent's runner wakes it" | The runner attempts a cue in automatic attention only; manual lanes get none; delivery proves neither work nor reply (R5). |
+| 2 | 1 | intro: "On hosts with an end-of-turn hook…"; S§4.2 renamed "Filing at turn end"; `ack` "files all held mail, shown in full or not" | Outside a guarded session `ack` archives unconditionally; inside one, its armed latch refuses a direct `ack` (R4 §6.3 step 4). |
+| 3 | 1 | intro: "who is registered, how much mail waits for each, and which of its own asks are still unanswered" | none |
+| 4 | 1 | full repository link, plus "the same file at its release tag" | QUESTIONS.md question 2 |
+| 5 | 2 | "A lane's mail commands and hooks act on its own pool." | `setup` also manages per-user state; explicit locators and hub administration reach wider (R1). |
+| 6 | 2 | "The mail rules on this page hold the same way through a hub." | `clean --mailbox` is hub-local; runner attention and receive completion keep client-local state; remote gate replies carry no blocking fingerprint, so the retried-stop release fails closed (R7). |
+| 7 | 2 | "Each lane gets one at launch." | An explicit address is optional; the launcher takes an existing environment identity or the wrapper's own name (R2). |
+| 8 | 3 | unchanged | UTF-8 is a writer requirement; readers cap bytes but do not validate the encoding; display works on runes (R3). |
+| 9 | 2 | the "says when it was last seen" clause dropped (S§3, S§4.4) | The direct stale check reports last-seen time and age; a recipient that goes stale between the check and the locked delivery gets the racing-recipient message (R4). |
+| 10 | 2 | "If a send reports an unknown outcome, the message may have arrived." | An unknown outcome is a hub send that may have gone out without a final answer; a connection failure before sending is a plain failure (R7 §13.5). |
+| 11 | 1 | "a body given with `--body-file` is still in your file. The program tries to save a body read from standard input." | Preflight can return before stdin is read; a capped read or the save itself can fail (R4 §6.2). |
+| 12 | 2 | "Confirm that it did not before sending again" | `status` shows totals and cannot prove that one message was not delivered; confirm that message with the recipient or in its mailbox on the pool (R7 §13.5). |
+| 13 | 2 | "Each take shows one sender's new messages in the order they were sent." | The order is by timestamp among the messages listed at one take. Minting and delivery use separate locks, so concurrent sends from one sender can land out of order across takes. Held mail replays first (R3 §6.1). |
+| 14 | 2 | "marked as taken before" | The mark means claimed earlier and not filed, not proof of display (R4). |
+| 15 | 2 | "New mail in one take stops at a small size…; the rest waits" | The 12 KiB budget covers new rendered messages. All held mail replays. The remaining-count line appears only when a budget or count limit stopped the take (R4 §6.3). |
+| 16 | 2 | "In automatic attention (the default), new mail wakes its recipient." | A missing or inactive runner and manual attention give no wake (R5). |
+| 17 | 2 | "By default a busy agent gets the line…" | `after-idle` is the default; `after-grace` and `always` can interrupt a busy agent with the first cue; repeats wait for idle (R5). |
+| 18 | 3 | unchanged | Exact order: registration repair; archive checked for ownership and completion; clear the session's latch; finish check. A withheld archive still yields a gate result, and unguarded runs archive on a different condition (R4 §6.3). |
+| 19 | 2 | guard list says "such as" and "The full list is in the reference" | It is the latch of the matching guarded session, and a peek (`check --no-archive`) arms it. The full list adds the guarded hub commands (authorize, join, session), limits on the form of a direct send, and the command-input size limit (R8 §15). |
+| 20 | 2 | "refused while the first still renews its claim" | Also refused for a stale same-machine claim whose recorded process is alive on the same boot. A shared mount has no cross-machine process proof. Through a hub, the owner checked is the hub session process (R2 §5.4). |
+| 21 | 1 | "After a clean stop, a replacement can start at once. After a crash, it waits until the old claim has gone 10 seconds without renewal…" | A clean release removes the claim (`internal/loop/lease.go:383-399`) (R2 §5.4). |
+| 22 | 2 | "The program refuses sends, takes and filings from a runner that has been replaced." | A send with a superseded token is fenced. Take and file checks need a readable, fresh claim and a current client protocol; older hub clients are not fenced the same way. Also D3 (R2 §5.4). |
+| 23 | 2 | "A command that inherited a lane's runner environment…" | The ancestry check needs runner metadata; a bare `--as` in a hand-run session is supported (R2 §5.4). |
+| 24 | 2 | "By default, Codex lanes start with…" | Both flags are capability-probed; some launch modes cannot take them; explicit memory options win (R5, R9). |
+| 25 | 2 | "lists every registered address… and, where it can tell, whether its runner is alive" | Only readable registration rows are listed; an abandoned inbox with no row is not. Liveness is an observation, and missing or remote runner state shows "attention unavailable here" (R6). |
+| 26 | 2 | "whose runner no longer holds a fresh claim" | The test is registration age plus an absent or stale readable claim, checked again under the lock. The sweep skips itself and unreadable claims. It does not prove that a process died (R6). |
+| 27 | 1 | "`clean --mailbox <address>` shows a plan…; adding `--yes` deletes it, unread and held mail included. It runs only on the machine that holds the pool" | `internal/cli/clean.go:90-92` refuses a remote pool (R4, replacing line 213). |
+| 28 | 1 | "it refuses while the address has a registration or a runner claim that is still fresh" | An unreadable guard file also blocks. A stale claim with no row gets no live-process check (R4). |
+| 29 | 2 | "Until a dead participant's registration goes stale (1 hour after its last refresh, by default)" | The window runs from the last registration time with the pool's limit; death is not observed; a swept address is unknown (R6). |
+| 30 | 2 | "The take normally goes on with the rest." | A failed quarantine of an unreadable message, a listing error or a fence error ends the take; `check --no-archive` reports without moving anything (R4 §11). |
+| 31 | 2 | "blocks while files with bad names wait unmoved" | The gate counts unread canonical names and files with bad names, held ones included; it does not read held bodies. A held, well-named, unreadable body stops `check` while the gate only warns about held mail (R4 §11). |
+| 32 | 3 | unchanged; S§3 already says a post-delivery storage failure is a delivered send with a warning | Delivery and recording are separate commits; a ledger failure gives a delivered send plus a warning (R4 §6.6). |
+| 33 | 2 | "`pending` lists the asker's open asks, `check` reports overdue ones, and the finish check warns about both." | `status` is only the roster; `check` also reports retired entries (R4 §6.6). |
+| 34 | 1 | "Overdue entries stay until a reply clears them or `clean --owed --yes` prunes them; without `--yes` it only shows the plan." | A matching late reply discharges an overdue entry (`internal/op/claim.go:410`) (R4 §6.6). |
+| 35 | 1 | "A stop retried while still blocked is handled differently per host. Claude Code and Codex let it through with a visible message when the blockers have not changed in the same turn." | Per host (`internal/cli/turn_end.go:218-257`): Claude Code (JSON) and Codex need the same session, turn and blocking fingerprint and an active retry, then show "finish gate still blocked". Gemini releases silently. Muse lets any active retry through. Antigravity keeps blocking. A remote gate has no fingerprint, so the release never happens (R9). |
+| 36 | 2 | "While its files exist, the pool shows whether a message waits, is held or was filed; it keeps no permanent record." Also S§10. | Archives are caller-managed; there is no per-message receipt or history (R4 retention). |
+| 37 | 1 | the verdict's own words: "a split, with no winner under the agreed rule" | none (`proposal/strategy-2027/stage1/RESULT.md:7-9`) |
+| 38 | 1 | "has no mailbox and no terminal of its own. It writes its output to files, and the coordinator can follow up only by resuming its session." | none (`DIRECT-CALLS.md`) |
+| 39 | 2 | "If the end-of-turn hook of a guarded lane stops running, the lane keeps holding its mail"; the Codex row says "otherwise `ack`" | A Codex launch that finds missing hook trust starts unguarded and tells the agent to `ack` (`internal/cli/serve.go:238-252`) (R8 guard recovery). |
+| 40 | 1 | "It never stops pushes or releases, and it blocks only a few deletions." | none |
+| 41 | 2 | "Register: done by the runner at launch; by hand `agentchute boot …`" | Grok has no lifecycle hooks; a hand-run session without a runner uses its own address (R9). |
+| 42 | 1 | "Prune: … shows the plan; add `--yes` to apply. `--mailbox` runs only on the pool's machine." | `--owed` needs the asker's address (R4). |
 
-- "§5.3": `internal/cli/doctor.go:1357`, `internal/cli/hub_errors.go:124`, `128`, `internal/cli/pending.go:231`, `internal/op/gate.go:236`.
-- "§6.1", "§6.4", "§11": `internal/op/claim.go:83`, `181`, `186`, `285`, `307`, `internal/op/gate.go:229`.
-- "§15 guard": `internal/cli/guard.go:61`, `562`, `internal/cli/send.go:54`.
-- "§6.7" and "§6.4" (wrong today, D8): `internal/cli/hub_errors.go:37`, `internal/cli/send.go:211`.
-- "AGENTCHUTE.md Appendix C":
-  - in the enrollment templates that `setup` writes into every project: `templates/enrollment/agents.md:82`, `templates/enrollment/wrapper.md:59`;
-  - in this repository: `AGENTS.md:88`, `CLAUDE.md:61`.
+## Where the long text and the code disagree (codex's rulings, taken)
 
-  Point them at R10.
-- "AGENTCHUTE.md §2" and "§12": `AGENTS.md:97`, `167`. These become R11 and the short spec's §10.
-- About 119 `§` mentions in Go comments. These are not user-facing; fix them when touched.
+| # | Spec text | Ruling and reference text |
+| --- | --- | --- |
+| D1 | Line 322: "A sender doesn't care whether the recipient is live". | Correct the text. A send refuses an unknown, unreadable or stale row; it never probes the recipient's process; in a race only the error wording changes (`internal/op/send.go:60`, `163`; `internal/loop/seq.go:107`). |
+| D2 | Line 213: a dead inbox "grows without bound"; remove the directory by hand. | Correct and narrow. A runner can be gone while its row is still fresh, so mail can still pile up. The limit bounds only the *period* of acceptance after the last refresh; there is no byte or count quota, and the existing backlog stays. Clean-up is `clean --mailbox <id>`: hub-local, plan then `--yes`, refused while a registration or fresh claim exists (`internal/loop/seq.go:114`; `internal/cli/clean.go:90`, `182`, `285`). |
+| D3 | Line 163: every registration write from `serve` verifies the fencing token. | Keep the text as the rule, and fix the code before calling it universal. The heartbeat checks the token under the lock (`internal/loop/registration.go:212-222`). Registration self-repair checks only a *fresh* competing owner, and skips the comparison when the claim is stale or unreadable (`internal/op/register.go:205`, `281-286`). Neither removal commit changes this. See "Code changes". |
+| D4 | Lines 356 and 381: hub protocol "version 1", "v1 is the only version at ship". | Correct the text. Wire version 2 is current and 1 is the minimum (`internal/hubwire/frame.go:15-16`); negotiation checks compatible ranges, and accepting v1 does not give v1 clients all v2 behaviour (`internal/hubwire/handshake.go:20`). Registration `v: 3` and the document marker are separate numbers. |
+| D5 | Lines 246-247: the ledger records `(to, from, seq)`. | Correct, using `05e6f3e`. The only key is recipient, sender, timestamp and suffix. Codex's ruling said a sequence-only ledger "is reported invalid and stays intact"; that held at `ece4c27` but not at `05e6f3e`, where retired entries load beside valid ones (see the 243-249 row). |
+| D6 | Lines 75-96: the `state/<agent-id>/` listing. | Add `receive-completion.json`, including its client-side copy for a remote lane. It records the session, count and digest of the exact sorted file names after a take finished printing. It proves neither that the host showed them nor that the task ran (`internal/loop/receive_completion.go:40-77`). |
+| D7 | Lines 617-649: by-hand procedure with `seq` names. | Use `05e6f3e`'s Appendix C (`b962fd3`): the per-sender floor, current names, the original-delivery reference, and bounded fresh-suffix retries. Apply the `archive/` fix from the 617-649 row. |
+| D8 | Program messages citing text the spec does not have. | Code change, not text. See "Code changes". |
+
+## Code changes the swap needs
+
+Line numbers are at `05e6f3e`.
+
+1. **D3, fencing on registration self-repair.**
+   - Self-repair must verify the runner's fencing token under the agent lock even when the claim is stale or unreadable, as the heartbeat does (`internal/op/register.go:205`, `281-286`; compare `internal/loop/registration.go:212-222`).
+   - A fix exists on `slice/away-address` at `3f979ed04303`; port that part alone.
+2. **D8, two wrong citations.**
+   - `internal/cli/hub_errors.go:37` cites a nonexistent "§6.7". Point it to the R7 topic on channel loss and relaunch.
+   - `internal/cli/send.go:210` cites "§6.4" for "your reply MUST NOT propagate --ask". No such rule exists; the code warns on a self-ask and accepts both flags. Word it as advice.
+3. **Document marker v2.**
+   - Set `<!-- agentchute-spec v2 -->` on the page and `specVersion = 2` (`internal/cli/init.go:42`).
+   - Update `internal/cli/init_test.go:408`, `430`, `454`, `477` and `internal/cli/doctor_test.go:124`, `145`, `169` together.
+4. **Program messages name the reference and its topic.**
+   - §5.3: `internal/cli/doctor.go:1357`, `internal/cli/hub_errors.go:124`, `128`, `internal/cli/pending.go:236`, `internal/op/gate.go:242`.
+   - §6.1, §6.4, §11: `internal/op/claim.go:83`, `191`, `196`, `287`, `309`, `internal/op/gate.go:235`.
+   - §15: `internal/cli/guard.go:61`, `562`, `internal/cli/send.go:53`.
+   - Update the assertions that match these strings in the same change.
+5. **Instruction text that `setup` writes.**
+   - Change "AGENTCHUTE.md Appendix C" to the R10 link in `templates/enrollment/agents.md:82` and `templates/enrollment/wrapper.md:59`.
+   - In this repository, change `AGENTS.md:88`, `97`, `167` and `CLAUDE.md:61` (Appendix C to R10, §2 to R11, §12 to S§10).
+   - Template marker constants and the generated copies move together (`internal/cli/init.go:489`).
+6. **No change, but run:**
+   - `internal/cli/hooks.go:437` only checks that the root `AGENTCHUTE.md` exists; keep that location. `main.go:31` embeds it as before.
+   - `internal/spectest` reads the JSON vectors, not the prose; run it unchanged.
+   - Add `docs/REFERENCE.md` to `tools/fact-sweep.sh:12` if counts move there.
+- About 119 `§` mentions in Go comments are not user-facing; fix them when touched.
