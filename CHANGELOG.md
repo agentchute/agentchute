@@ -4,6 +4,39 @@ All releases of the agentchute reference CLI. The protocol spec itself ([`AGENTC
 
 The repo follows a release-squash convention: each release lands on `main` as a single squash commit, then is tagged. Intermediate tags between release squashes (e.g., feature branches) are not part of the main release history. (v0.9.0 was landed as a sequence of dual-gated PRs rather than one squash.)
 
+## v1.8.0 (2026-12-09) — a one-page protocol, guides for choosing agents, native Windows and old message names removed
+
+A minor release because two things are removed. The page marker moves to v2 and the enrollment text moves from v37 to v38; the SSH wire (v2) and the registration protocol (v3) are unchanged. Read the upgrade steps before updating. See [docs/releases/v1.8.0.md](docs/releases/v1.8.0.md) for what changed, upgrade steps and known limits.
+
+- **The short page.** `AGENTCHUTE.md` is now the 216-line protocol page, marked `<!-- agentchute-spec v2 -->`, replacing the 667-line page.
+  - It states what a team can rely on, and what is not promised.
+  - The detail is in the new `docs/REFERENCE.md`, whose headings keep the old section numbers.
+  - `setup` and `update` replace a v1 page (`replace v1→v2`). v1.7.4 leaves a v2 page alone, and its `doctor` warns that the page is newer than the program.
+- **Program messages** that pointed to sections of `AGENTCHUTE.md` now name the reference section, for example "AgentChute reference §5.3 Enforced enrollment". A test checks that every cited heading exists in `docs/REFERENCE.md`.
+- **Enrollment text v37 → v38.**
+  - The by-hand procedure link points to the reference.
+  - The `E_SEND_UNKNOWN` rule now says to resend only once the recipient confirms that the specific message was not delivered.
+  - Grok is described as hookless under `serve`, which switches off its Claude Code compatibility hooks.
+- **New guides.** `docs/DIRECT-CALLS.md` gives a recipe for bounded jobs run as direct calls. `docs/MODEL-CHOICE.md` covers choosing a model and effort level.
+- **Registration fencing.** Registration writes made with a serve token now check that the token still holds the lane's runner lease. This includes the self-repair in `self-check` and `turn-end`. If the lease is gone, the write fails with `agentchute: serve lease fenced (token mismatch)`. If a different runner owns a fresh lease, the write can instead fail because the address is live elsewhere. In `turn-end` the failure is a warning, and the handler goes on.
+- **Removed: old sequence-number message names** (`from-<sender>_seq-<20 digits>.md`).
+  - Old-name messages are preserved for inspection but are no longer delivered to agents.
+  - Old names now count as unrecognized. Unrecognized names, now in held mail too, trigger a cue in automatic attention and block `gate --before finish`. The next claiming `check` attempts to move them to `malformed/`. Held files get a `_held` mark in their new name.
+  - While a held file is unrecognized, `ack` and `turn-end` file nothing until `check` has moved it. `pending` and `boot` count unrecognized held files too.
+  - Before this release, a held file with an unrecognized name was skipped silently and stayed held.
+- **Retired reply-ledger entries.** An ask recorded in the old sequence-number form no longer breaks the ledger.
+  - It is kept but can never be matched by a reply.
+  - `check`, `pending` and the finish check warn about it without blocking. `clean --owed` lists such entries, and `clean --owed --yes` removes them along with expired asks.
+  - The wire's `owed-item` loses its `seq` field. A client now refuses an `owed-item` without a valid timestamp identity.
+- **Removed: native Windows.**
+  - The Windows-only source files are gone. `GOOS=windows go build .` reports that build constraints exclude all Go files, and a test pins that boundary.
+  - Release binaries were already Linux and macOS only. On Windows, use the Linux build under WSL. The installer's Windows message is reworded.
+- **SSH hub.** When a client sends no hello before the hub's deadline, the hub now ends the session without trying to write an error reply (#246). A client whose hello gets no answer still reports `E_CONNECT`; a test now pins that.
+- **Tests.** Attention and receive tests now wait for the fixture's state instead of a fixed time.
+- **Conformance.** The listing vector `dual_read_listing` is now `timestamp_listing`, with `valid_names` and `invalid_names`. A sequence-number name is invalid.
+- **Website and guides.** The specification page and operator guides link to the short page and reference. The upgrade guide and v2.5 migration article explain when to drain old mail. The site also gained the v1.7.4 release article.
+- **Contributor docs.** The repository's own instruction files, `CONTRIBUTING.md`, `SECURITY.md` and the playbooks drop stale and repeated text.
+
 ## v1.7.4 (2026-12-05) — failed receives stay held, optional manual attention, a new front page
 
 More than a hotfix, despite the patch number: it adds an optional `--attention` flag, and the upgrade steps matter. Enrollment text moves to v37 and the SSH hub wire to v2. See [docs/releases/v1.7.4.md](docs/releases/v1.7.4.md) for what changed, upgrade steps and known limits.
