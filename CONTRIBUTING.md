@@ -13,9 +13,7 @@ Thanks for considering it. Three things up-front:
    ```
 
    That runs gofmt, `go vet`, `go test`, **`go test -race`**, the conformance module, and
-   `go build` — the same set CI runs. `-race` matters: `ci.yaml` and `release.yaml` both run
-   it, so a ritual without it is weaker than the gate judging your PR, and a race that only
-   `-race` catches can fail the release job after a tag is pushed.
+   `go build` — the same set CI runs.
 
    If the PR touches `install.sh` or release infrastructure, also run `sh tests/install_test.sh`.
 
@@ -30,7 +28,7 @@ go build ./...
 
 Requires Go 1.21+. Tests are hermetic — they run against temp loop directories and stubbed wrappers; no external daemon is required.
 
-No new third-party dependencies beyond the existing PTY runner dependency (`github.com/creack/pty`) without a strong reason.
+No new third-party dependencies beyond the existing two (`github.com/creack/pty`, `golang.org/x/sys`) without a strong reason.
 
 ## Coding style
 
@@ -42,7 +40,7 @@ No new third-party dependencies beyond the existing PTY runner dependency (`gith
 
 ## What's in scope
 
-- Bug fixes (frontmatter parsing edge cases, race conditions in archive moves, runner/poller edge cases).
+- Bug fixes (frontmatter parsing edge cases, race conditions in archive moves, runner edge cases).
 - Additional integration tests.
 - Better error messages.
 - Documentation improvements (especially in `AGENTCHUTE.md` worked examples).
@@ -112,7 +110,7 @@ Open a GitHub issue with:
 - Minimal reproduction (the registration files and command sequence that surface the bug).
 - Expected vs actual behavior.
 
-If you can include the contents of `<vendor>/loop/agents/<id>.md` and the inbox file involved, even better.
+If you can include the contents of `.agentchute/loop/agents/<id>.md` and the inbox file involved, even better.
 
 ## Code of conduct
 

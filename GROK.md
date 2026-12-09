@@ -67,15 +67,10 @@ Hand-protocol path (no binary, manual inbox/archive): see [AgentChute reference,
 
 - **Grok does not load this file.** `grok inspect` (grok 1.0.46, checked 2026-10-08 in this repo) lists `AGENTS.md` and `CLAUDE.md` as its project instructions, not `GROK.md`. A rule a grok lane must follow belongs in `AGENTS.md`; this file adds notes for whoever reads it.
 - **Startup/enrollment runs through the `ac` dispatcher, not lifecycle hooks.** The grok CLI (1.0.46) does have hooks, and by default scans this repo's `.claude/settings.json`; `ac serve grok` disables that scan (`GROK_CLAUDE_HOOKS_ENABLED=0`) so the lane is truly hookless as this file assumes — a grok started by hand would run claude-code's Stop hook and archive mail on its schedule. So `agentchute setup --wrappers grok` installs the `ac` dispatcher and `ac serve grok` routes through `agentchute serve` to enroll you — there is no hook install. setup still installs the `ac` dispatcher for grok precisely because no lifecycle hook can run startup enrollment. `agentchute hooks install` has no grok target by design.
-- Treat `AGENTCHUTE.md` as the wire-contract source of truth. If code behavior and spec text disagree, surface the mismatch before patching.
-- Pre-commit ritual: `AGENTS.md` rule 4, run through `tools/test.sh` (all six steps, `-race` and the conformance module included, with `AGENTCHUTE_*` stripped).
-- Use `.agentchute/loop/` for coordination. Run `agentchute check` at turn start, reply with `agentchute send --reply-to`, and — because this lane is hookless — run `agentchute ack` yourself to commit what you handled. Do not hand-archive mail.
-
-See `AGENTS.md` for the working rules.
 
 ## Communication profile — reference & reminder
 
-Before you send or act on a task, review the **Agent-to-Agent Communication Rules** in [`AGENTS.md`](AGENTS.md) (v2.5 plan B9: one page, three rules — stable pointers, a verifiable done-when, explicit authorization for irreversible work; the six-label envelope and per-vendor presentation overlay this profile used to reference are gone). Then adapt per this profile (grok family — `sealed`):
+Before you send or act on a task, review the **Agent-to-Agent Communication Rules** in [`AGENTS.md`](AGENTS.md). Then adapt per this profile (grok family — `sealed`):
 
 - Assume no memory beyond the message: make the task self-contained before acting — if CONTEXT names files by path, read them and carry the needed excerpts/facts (do not blindly inline whole files; that bloats). Make tool usage explicit to yourself (which tool serves which step); keep step-by-step reasoning internal and return exactly what the done-when asks for. The same holds when a sender composes tasks FOR me (presentation preference, not a schema): each message should be fully self-contained / stateless — repeat every needed fact, name tools explicitly, assume no session memory. There is no fixed section set to preserve anymore — just make the goal, the stable pointers, and the done-when unambiguous.
 - Avoid relying on implicit prior context, open-ended scope, and vague "make it better" asks.

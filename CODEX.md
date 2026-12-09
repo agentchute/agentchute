@@ -65,18 +65,12 @@ Hand-protocol path (no binary, manual inbox/archive): see [AgentChute reference,
 
 ## Codex-Specific Notes
 
-- Default posture: review first. Identify bugs, scope creep, behavioral regressions, missing tests, and unclear spec/code mismatches before drafting.
-- Treat `AGENTCHUTE.md` as the wire-contract source of truth. If code behavior and spec text disagree, surface the mismatch before patching.
+- Default posture: review first. Identify bugs, scope creep, behavioral regressions, missing tests, and unclear spec/code mismatches before drafting. Findings: concise, `file:line` cited, ordered by severity.
 - Codex CLI loads `AGENTS.md`, not this file, so a rule codex lanes must follow belongs in `AGENTS.md`; this file adds notes for whoever reads it.
-- Keep patches narrow and run the pre-commit ritual from `AGENTS.md` rule 4 through `tools/test.sh` (all six steps, `-race` and the conformance module included, with `AGENTCHUTE_*` stripped).
-- Do not reach into the chorus-protocol sibling repo from this repo. agentchute is independent.
-- Use `.agentchute/loop/` for coordination. Run `agentchute check` at turn start and reply with `agentchute send --reply-to`. codex is a guarded lane: its end-of-turn hook runs `agentchute turn-end`, which commits claimed mail — do not archive it by hand.
-
-See `AGENTS.md` for the working rules; codex's review posture (concise, file:line cited, severity-ordered findings) flows from the rules there.
 
 ## Communication profile — reference & reminder
 
-Before you send or act on a task, review the **Agent-to-Agent Communication Rules** in [`AGENTS.md`](AGENTS.md) (v2.5 plan B9: one page, three rules — stable pointers, a verifiable done-when, explicit authorization for irreversible work; the six-label envelope and per-vendor presentation overlay this profile used to reference are gone). Then adapt per this profile (codex family — `outcome`):
+Before you send or act on a task, review the **Agent-to-Agent Communication Rules** in [`AGENTS.md`](AGENTS.md). Then adapt per this profile (codex family — `outcome`):
 
 - Treat GOAL + the stated done-when as the outcome and choose your own steps. Do not write an upfront plan or status preamble before executing (it can cause early stop). If a task is explicitly review-only or research (no changes wanted), don't turn it into edits.
 - Durable repo conventions live in [`AGENTS.md`](AGENTS.md); treat anything task-specific as an addition, not a restatement of durable rules.

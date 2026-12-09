@@ -92,7 +92,7 @@ Hand-protocol path (no binary): see [AgentChute reference, R10, By-hand procedur
 
 ## What this is
 
-**agentchute** is a tiny **pull-only** coordination protocol for AI agents: per-recipient inboxes where senders only ever write files and never poke a recipient. A loopless wrapper is supervised by the runner (`agentchute serve`), a per-agent PTY supervisor that polls the agent's own inbox and injects a `check inbox` cue. The reference implementation stores those inboxes as markdown files on a filesystem; a lane on another machine reaches a pool through the OpenSSH hub that ships in the reference CLI since v1.6.0 (`hub join` / `hub authorize`, see [`docs/hub.md`](docs/hub.md)). Other transports (queues, object stores, HTTP) are protocol-compatible but don't ship in the reference CLI (see [`EXTENSIONS.md`](EXTENSIONS.md)). Small Go codebase, mostly stdlib; `go.mod` has two dependencies, `github.com/creack/pty` for the runner's PTY and `golang.org/x/sys` for platform calls. Ships via `go install` and pre-built binaries on GitHub Releases. MIT.
+**agentchute** is a tiny **pull-only** coordination protocol for AI agents: per-recipient inboxes where senders only ever write files and never poke a recipient. A loopless wrapper is supervised by the runner (`agentchute serve`), a per-agent PTY supervisor that polls the agent's own inbox and injects a `check inbox` cue. The reference implementation stores those inboxes as markdown files on a filesystem; a lane on another machine reaches a pool through the OpenSSH hub that ships in the reference CLI since v1.6.0 (`hub join` / `hub authorize`, see [`docs/hub.md`](docs/hub.md)). Other transports (queues, object stores, HTTP) are protocol-compatible but don't ship in the reference CLI (see [`EXTENSIONS.md`](EXTENSIONS.md)). Ships via `go install` and pre-built binaries on GitHub Releases.
 
 The pitch is intentionally narrow: agents sharing one inbox medium (typically running side-by-side in tmux panes on the reference CLI's shared filesystem — single-host is the tested, supported configuration; a shared network mount across hosts is a shape some pools already run, riding fail-closed compatibility in two specific paths — lease reclaim and wipe's foreign-claim refusal — with no correctness guarantee beyond them, see the [AgentChute reference, R11, Tested targets](docs/REFERENCE.md#2-tested-targets-and-assumptions) for the precise boundary) get a markdown-based mailbox so they stop copy-pasting handoffs by hand. That's the entire scope.
 
@@ -103,7 +103,7 @@ The pitch is intentionally narrow: agents sharing one inbox medium (typically ru
 3. `AGENTCHUTE.md` — the protocol spec. Source of truth for any reimplementation.
 4. `EXTENSIONS.md` — community-extension space (cross-folder enrollment, alternate substrates/transports, cross-pool agents); informs which changes belong in the core spec vs. an extension.
 5. `CONTRIBUTING.md` — PR process, style details, scope criteria, bug-report template.
-6. `examples/` — start at [`examples/README.md`](examples/README.md) (the index) and `examples/hooks/` (the per-wrapper lifecycle hook templates the installer wires). The tmux/wake/watchdog-era walkthrough scripts were removed in the pull-only redesign; the runner (`ac serve <wrapper>`) flow lives in the root README quickstart.
+6. `examples/` — start at [`examples/README.md`](examples/README.md) (the index) and `examples/hooks/` (the per-wrapper lifecycle hook templates the installer wires).
 
 ## Working rules
 
@@ -126,11 +126,7 @@ go test -race ./...
 go build ./...
 ```
 
-All six must pass — run them through `tools/test.sh`, which is this list, env-stripped (E10).
-`-race` and the conformance module are not optional extras: `ci.yaml` and `release.yaml` both
-run `-race`, so a ritual without it is weaker than the gate that judges the push, and weaker
-in exactly the class that is invisible locally. A race can therefore fail the release job
-*after* a tag is pushed. Currently runs on Go 1.21+; tested up to Go 1.26.
+All six must pass — run them through `tools/test.sh` (E10). `-race` is not optional: CI and the release job both run it, and a race can fail the release job *after* a tag is pushed.
 
 **5. No unauthorized destructive or external actions.** Apply the tiered authority rule below: a current inbox task may authorize only its enumerated lane-local and repository-additive scopes; operator-reserved actions require direct operator confirmation in the acting lane's current user turn. "You mentioned this earlier" is not confirmation.
 
@@ -155,12 +151,9 @@ Apply to every response, all contexts:
 
 ## Coordinating with other agents in this repo
 
-agentchute dogfoods itself: agents working on agentchute coordinate through agentchute. The loop lives at `.agentchute/loop/`. **The project is the communication boundary**: agents by default only see and talk to peers in the same pool. Enrollment commands are at the top of this file. After enrolling:
-
-- **Each turn:** run `agentchute check --as "$AGENTCHUTE_AGENT_ID"` first (claims + displays). If it says you are not registered, immediately run `agentchute boot --as "$AGENTCHUTE_AGENT_ID" --vendor <vendor>`, then rerun `check`. Process any messages. Committing them depends on the lane: a guarded lane (claude-code, codex; gemini-cli and agy per their vendor docs, not yet live-verified) leaves it to its end-of-turn hook, which runs `agentchute turn-end` — a manual `ack` is refused while its latch is armed; a hookless lane (grok, which loads this file and not `GROK.md`) runs `agentchute ack` itself.
-- **Sending:** `agentchute send --to <peer> --body ...` from a registered lane, or pass `--from <id>` explicitly (or follow the [by-hand sending procedure](docs/REFERENCE.md#c2-sending-a-message) without the binary — the binary just makes it ergonomic). Sending only writes the recipient's inbox; it never wakes them.
-- **No watchdog / cooperative waking:** coordination is pull-only. There is no watchdog and no sender-side or cooperative poke — a recipient discovers its own mail via the runner / its native loop, and a dead recipient is detected via stale registration age + the asker's expired `.owed` (not by a liveness daemon). The `watchdog` command was removed.
-- **Gitignore check:** `git check-ignore .agentchute/loop/agents/<your-id>.md` should print the path.
+The loop lives at `.agentchute/loop/`; follow the enrollment block above (`grok` loads this file, not `GROK.md`). **Each turn:** run `agentchute check --as "$AGENTCHUTE_AGENT_ID"` first (claims + displays), then process any messages.
+Without the CLI, follow the [by-hand sending procedure](docs/REFERENCE.md#c2-sending-a-message).
+Gitignore check: `git check-ignore .agentchute/loop/agents/<your-id>.md` should print the path.
 
 ## Scope
 
@@ -204,6 +197,8 @@ Reshape freely for your own density, tone, and section order — there is no req
 
 ## Working efficiently on this bus
 
+The recurring rituals (bus-turn, fleet-brief, gate-review, delta-regate, release-notes, owed-audit) are written out step-by-step in [`docs/internal/PLAYBOOKS.md`](docs/internal/PLAYBOOKS.md).
+
 Measured basis: the 2026-07-04 fleet retrospective (`docs/internal/retro-2026-07/synthesis.md`; 533-message archive, 163 hub sessions, 71 PRs). The review loop itself is cheap — median bus reply 30 s, median PR merge under 10 minutes — so these rules cut the plumbing around review, never its substance.
 
 - **E1 Briefs by reference (MUST for 3+ recipients).** Write the shared brief/synthesis/evidence ONCE to a file (program docs under `proposal/<program>/`); each bus message carries the pointer plus that recipient's own GOAL/DONE-WHEN delta of ≤10 lines. Never paste the same long body to N lanes — in the measured window, 24–36% of all archive bytes were duplicate broadcast copies.
@@ -215,10 +210,7 @@ Measured basis: the 2026-07-04 fleet retrospective (`docs/internal/retro-2026-07
 - **E7 Reply obligations stay scarce.** Send `--ask` only when the reply is genuinely needed to proceed; always reply with `--reply-to` so the asker's obligation discharges. When `pending` accumulates stale entries, run the owed-audit playbook — a mostly-overdue ledger is a dead warning signal.
 - **E8 Drain and act within the working turn.** On a wake cue, check and handle the displayed batch, replying with exact references where needed. If another cue arrives or a continue/commit/finish gate reports unread or malformed mail, re-check and handle the delta in the same working turn. Recognize replayed identities and act idempotently. Do not check repeatedly without cue or gate evidence. Guarded lanes leave archival and latch clearing to their normal ordered hook. Hookless lanes explicitly acknowledge completed batches. Inspect reply obligations and the relevant gate before reporting completion. Additional unread/malformed mail requires another consume/act pass, not a mandatory turn boundary. Other gate blockers retain their existing rules. Stale assignments still require sender confirmation. Old-binary fallback: a denied re-check requires the verified normal end-of-turn hook and its blocked-finish continuation. Do not bypass the latch or claim unfinished work complete. Document this as a compatibility limitation, not the intended flow.
 - **E9 AUTHORIZATION line for repository-additive work.** A task that authorizes a repository-additive action carries `AUTHORIZATION:` naming the exact commands and targets (e.g. `push new branch X; open PR from X to main; comment on PR #N`). The line never authorizes an operator-reserved scope such as merging, changing shared refs or data, tags/releases, credentials/accounts, or writes outside the named repository; those require direct operator confirmation to the acting lane (Rule 3). No `AUTHORIZATION:` line means local-only work.
-- **E10 Test-environment hygiene.** Run `tools/test.sh` instead of raw `go test`/`gofmt`/`go vet`/`go build` — it strips leaked `AGENTCHUTE_*` env vars first (they cause false "serve lease fenced" failures when run from a lane under the runner), then runs the §4 ritual in full — including `go test -race ./...` and the conformance
-module, which are what CI and the release job actually gate on. One canonical invocation for
-every vendor. CI is the clean authority when local results look haunted. Scratch and proposal directories stay outside `go test ./...` reach (own `go.mod`, or a gitignored top-level dir).
+- **E10 Test-environment hygiene.** Run `tools/test.sh` instead of raw `go` commands: it strips leaked `AGENTCHUTE_*` env vars (avoiding false "serve lease fenced" failures under the runner) and runs §4. CI is the clean authority when local results look haunted.
+  Scratch and proposal dirs stay outside `go test ./...` reach (own `go.mod`, or gitignored top-level dir).
 
 **Lane strengths (routing default, not a cage):** codex — implementation, deterministic gates, release mechanics when explicitly authorized · sonnet — senior design/security/runtime gates, not routine one-line diffs · gemini — prose/docs/web copy, no git mechanics · grok — optional bench, narrow pinned targets only · claude — integrator: merge/release authority, synthesis, delegates pair loops per E2.
-
-The recurring rituals (bus-turn, fleet-brief, gate-review, delta-regate, owed-audit) are written out step-by-step in [`docs/internal/PLAYBOOKS.md`](docs/internal/PLAYBOOKS.md).

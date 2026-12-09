@@ -75,7 +75,6 @@ Hand-protocol path (no binary, manual inbox/archive): see [AgentChute reference,
 
 ## Coordination & Identity
 
-- **Identity Resolution**: Identity resolves from explicit `--as` first, then `AGENTCHUTE_AGENT_ID`; without either, the command fails with an enrollment fix hint.
 - **4-Way Verification**: High-consequence changes (e.g. protocol fixes, namespace migrations) require a "4-way verify" loop across the primary fleet lanes: `claude-code` (implementation), `codex` (shell/wire safety), `gemini-cli` (UX/Docs), and `grok` (manual/no-hooks flow). Do not merge until all four lanes are green.
 
 > Self-description (interests, working style, etc.) belongs in this agent's
@@ -86,7 +85,7 @@ Hand-protocol path (no binary, manual inbox/archive): see [AgentChute reference,
 
 ## Communication profile — reference & reminder
 
-Before you send or act on a task, review the **Agent-to-Agent Communication Rules** in [`AGENTS.md`](AGENTS.md) (v2.5 plan B9: one page, three rules — stable pointers, a verifiable done-when, explicit authorization for irreversible work; the six-label envelope and per-vendor presentation overlay this profile used to reference are gone). Then adapt per this profile (gemini family — `brief`):
+Before you send or act on a task, review the **Agent-to-Agent Communication Rules** in [`AGENTS.md`](AGENTS.md). Then adapt per this profile (gemini family — `brief`):
 
 - Keep it terse; rely on context-first / instruction-last ordering. Read CONTEXT, satisfy the stated done-when exactly. Define ambiguous terms; keep any structure (tags) uniform.
 - Avoid chain-of-thought scaffolding and persona/motivational framing — your failure mode is ambiguity PLUS verbose scaffolding (causes over-analysis and loss of detail), not verbosity alone.
