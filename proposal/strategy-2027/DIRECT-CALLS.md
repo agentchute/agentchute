@@ -5,45 +5,48 @@ Files cited under `proposal/strategy-2027/stage1/` are the team's working record
 
 ## Recipe
 
-**When to call vs use mail** (`proposal/strategy-2027/stage1/RESULT.md:19,21,26,30,40`, `proposal/strategy-2027/stage1/REVIEW.md:31,126`):
-- **Direct call:** bounded, well-specified jobs where only gates/progress matter, minimal setup (1 session, no runners), and immediate worker-death exit notice.
-- **Mail:** workers that must outlive a coordinator restart undisturbed, live per-pane operator visibility, or long-lived peers and design rounds.
-- A direct worker can still stop with a question and get the answer via session resume; one follow-up does not require a standing mail lane.
+- **Direct call:** bounded, well-specified jobs where only gates/progress matter, minimal setup (1 session, no runners), and immediate worker-death exit notice (`proposal/strategy-2027/stage1/RESULT.md:19,26,40`, `proposal/strategy-2027/stage1/REVIEW.md:126`).
+- **Mail:** workers that must outlive a coordinator restart undisturbed, live per-pane visibility, or long-lived peers and design rounds (`proposal/strategy-2027/stage1/RESULT.md:21,30,40`, `proposal/strategy-2027/stage1/REVIEW.md:31,126`).
+- A direct worker can stop with a question and get the answer via resume; one follow-up does not require a standing mail lane (`proposal/strategy-2027/stage1/call-arm/NOTES.md:8`).
 
-**Setup and start** (one vendor and a fresh job folder per job; setup through prompt creation and Claude UUID were **run 2026-12-09 in a scratch copy**; no worker was started in this round):
+**Start** (one vendor and fresh job folder per job; setup through prompt creation + Claude UUID **run 2026-12-09 in a scratch copy**; no worker started; answer in `$job/out-1.md`, id in `$job/session`, `claude` `$ev` = stderr):
 ```sh
 vendor=claude  # choose claude, codex, or agy
-(
-  set -eu
-  for v in $(env | sed -n -E 's/^(CLAUDECODE|CLAUDE_CODE_[A-Za-z0-9_]*|AGENTCHUTE_[A-Za-z0-9_]*|REX_[A-Za-z0-9_]*)=.*/\1/p'); do unset "$v"; done  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:33-35); also run 2026-12-09 in a scratch copy
+( set -eu
+  for v in $(env | sed -n -E 's/^(CLAUDECODE|CLAUDE_CODE_[A-Za-z0-9_]*|AGENTCHUTE_[A-Za-z0-9_]*|REX_[A-Za-z0-9_]*)=.*/\1/p'); do unset "$v"; done  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:33-35); run 2026-12-09 in a scratch copy
   if env | cut -d= -f1 | grep -Eq '^(CLAUDECODE$|CLAUDE_CODE_|AGENTCHUTE_|REX_)'; then exit 1; fi  # run 2026-12-09 in a scratch copy
   mkdir -p calls; job=$(mktemp -d "calls/$vendor.XXXXXXXX"); printf '%s\n' "$job"  # run 2026-12-09 in a scratch copy
-  pf="$job/prompt-1.md"; out="$job/out-1.md"; ev="$job/ev-1.txt"  # run 2026-12-09 in a scratch copy
-  printf '%s\n' 'Reply with the single word OK.' > "$pf"  # run 2026-12-09 in a scratch copy
+  pf="$job/prompt-1.md"; out="$job/out-1.md"; ev="$job/ev-1.txt"; printf '%s\n' 'Reply with the single word OK.' > "$pf"  # run 2026-12-09 in a scratch copy
   case "$vendor" in
-    claude) sid=$(uuidgen | tr 'A-Z' 'a-z'); printf '%s\n' "$sid" > "$job/session"  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:67); also run 2026-12-09 in a scratch copy
+    claude) sid=$(uuidgen | tr 'A-Z' 'a-z'); printf '%s\n' "$sid" > "$job/session"  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:67); run 2026-12-09 in a scratch copy
       claude -p --session-id "$sid" --permission-mode acceptEdits --setting-sources user < "$pf" > "$out" 2> "$ev" ;;  # HELP (claude --help)
-    codex) codex exec -s workspace-write --disable hooks --disable memories --json -o "$out" - < "$pf" > "$ev" 2>&1 ;;  # HELP (codex exec --help, codex features list)
-    agy) agy -p "$(cat "$pf")" --mode accept-edits --sandbox --output-format stream-json < /dev/null > "$ev" 2>&1 ;;  # HELP (agy --help; single written config, no hook switch found)
+    codex) codex exec -s workspace-write --disable hooks --disable memories --json -o "$out" - < "$pf" > "$ev" 2>&1  # HELP (codex exec --help, codex features list)
+      sed -n -E 's/.*"(thread_id|conversation_id)":"([^"]+)".*/\2/p' "$ev" | head -n 1 > "$job/session" ;;  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:18,23)
+    agy) agy -p "$(cat "$pf")" --mode accept-edits --sandbox --output-format stream-json < /dev/null > "$ev" 2>&1  # HELP (agy --help; one written config, no hook switch found)
+      sed -n -E 's/.*"(thread_id|conversation_id)":"([^"]+)".*/\2/p' "$ev" | head -n 1 > "$job/session"  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:18,23)
+      grep '^{"event":"result"' "$ev" | tail -n 1 > "$job/result.json" && plutil -extract result.response raw -o - "$job/result.json" > "$out" ;;  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:26-27)
     *) exit 2 ;;
-  esac
-)
+  esac )
+```
+**Continue** (fresh subshell using the printed `job` path; turn-2 answer in `$job/out-2.md`; no worker started):
+```sh
+vendor=claude; job="calls/claude.XXXXXXXX"  # set vendor and printed job path from Start
+( set -eu
+  for v in $(env | sed -n -E 's/^(CLAUDECODE|CLAUDE_CODE_[A-Za-z0-9_]*|AGENTCHUTE_[A-Za-z0-9_]*|REX_[A-Za-z0-9_]*)=.*/\1/p'); do unset "$v"; done  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:33-35); run 2026-12-09 in a scratch copy
+  if env | cut -d= -f1 | grep -Eq '^(CLAUDECODE$|CLAUDE_CODE_|AGENTCHUTE_|REX_)'; then exit 1; fi  # run 2026-12-09 in a scratch copy
+  sid=$(cat "$job/session"); [ -n "$sid" ]; pf="$job/prompt-2.md"; out="$job/out-2.md"; ev="$job/ev-2.txt"  # DOC (turn-2 paths; scope-checked with stand-ins)
+  printf '%s\n' 'State what you replied on turn 1.' > "$pf"  # DOC (turn-2 prompt)
+  case "$vendor" in
+    claude) claude -p --resume "$sid" --permission-mode acceptEdits --setting-sources user < "$pf" > "$out" 2> "$ev" ;;  # HELP (claude --help)
+    codex) codex exec resume --disable hooks --disable memories --json -o "$out" "$sid" - < "$pf" > "$ev" 2>&1 ;;  # HELP (codex exec resume --help, codex features list; omits -s)
+    agy) agy -p "$(cat "$pf")" --conversation "$sid" --mode accept-edits --sandbox --output-format stream-json < /dev/null > "$ev" 2>&1  # HELP (agy --help; one written config, no hook switch found)
+      grep '^{"event":"result"' "$ev" | tail -n 1 > "$job/result.json" && plutil -extract result.response raw -o - "$job/result.json" > "$out" ;;  # RUN (proposal/strategy-2027/stage1/call-arm/bin/call:26-27)
+    *) exit 2 ;;
+  esac )
 ```
 
-- **Answers & IDs:** `claude` writes stdout to `$out` (`$ev` holds stderr); `codex` writes to `$out` (`-o`). For `codex` and `agy`, extract `sid` from `$ev` with [RUN] `sid=$(sed -n -E 's/.*"(thread_id|conversation_id)":"([^"]+)".*/\2/p' "$ev" | head -n 1)` (`proposal/strategy-2027/stage1/call-arm/bin/call:18,23`) and save to `"$job/session"`; for `agy` also extract the answer via [RUN] `grep '^{"event":"result"' "$ev" | tail -n 1 > "$job/result.json"` (`proposal/strategy-2027/stage1/call-arm/bin/call:26`) and [RUN] `plutil -extract result.response raw -o - "$job/result.json" > "$out"` (macOS `plutil`, `proposal/strategy-2027/stage1/call-arm/bin/call:27`).
-- **Continue** (run inside a fresh subshell with the same env strip and assertion, the saved `"$job"`, exact `"$sid"` from `"$job/session"`, and turn-2 `pf`/`out`/`ev` paths; no worker was started in this round):
-  - `claude`: [HELP] `claude -p --resume "$sid" --permission-mode acceptEdits --setting-sources user < "$pf" > "$out" 2> "$ev"` (`claude --help`)
-  - `codex`: [HELP] `codex exec resume --disable hooks --disable memories --json -o "$out" "$sid" - < "$pf" > "$ev" 2>&1` (`codex exec resume --help`, `codex features list`; omits `-s`)
-  - `agy` (one written configuration, no hook switch found): [HELP] `agy -p "$(cat "$pf")" --conversation "$sid" --mode accept-edits --sandbox --output-format stream-json < /dev/null > "$ev" 2>&1` (`agy --help`)
-
-**Operating rules:**
-1. Resume only by explicit session id (`"$sid"`), never a "latest" shortcut; an answer of `AGAIN` to a prompt containing `AGAIN` does not prove the conversation was resumed — record the session id the host reports.
-2. Run one call per worker conversation at a time.
-3. Record vendor, version, working directory, session id, output, error log, and exit status per job in `"$job"`.
-4. Exit `0` means only that the process finished — verify deliverables and tests before accepting a result.
-5. Strip session and AgentChute env vars inside the subshell (above) and invoke the vendor binary directly, never an `ac` shim.
-
-The blanket bypass flags (`bypassPermissions`, `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-skip-permissions`) are what Stage 1 ran in a throwaway folder, shown below as evidence, not the recommendation.
+**Operating rules:** (1) Resume only by explicit `"$sid"` (never "latest"); an answer of `AGAIN` to a prompt containing `AGAIN` does not prove the conversation was resumed — record the session id the host reports. (2) One call per worker conversation at a time. (3) Record vendor, version, working directory, session id, output, error log, and exit status per job in `"$job"`. (4) Exit `0` means only that the process finished — verify deliverables and tests. (5) Strip session/bus env vars inside the subshell and invoke the vendor binary directly, never an `ac` shim.
+Blanket bypass flags (`bypassPermissions`, `--dangerously-bypass-approvals-and-sandbox`, `--dangerously-skip-permissions`) are Stage 1 throwaway-folder evidence below, not the recommendation.
 
 ## Evidence from Stage 1
 
