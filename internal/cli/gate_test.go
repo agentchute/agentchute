@@ -51,7 +51,7 @@ func TestGateDoesNotBlockOnOwedObligation(t *testing.T) {
 
 		// Seed an asker-owned obligation (we are owed a reply BY codex).
 		now := time.Now().UTC()
-		key := loop.MsgID{To: "codex", From: "claude-code", Seq: 1}
+		key := fixtureMessageID("codex", "claude-code", 1)
 		if err := loop.RecordOwed(cfg, "claude-code", key, now.Add(30*time.Minute), now); err != nil {
 			t.Fatal(err)
 		}
@@ -81,7 +81,7 @@ func TestGateFinishBlocksOnUnreadMail(t *testing.T) {
 		}
 
 		inboxDir := filepath.Join(root, ".agentchute", "loop", "inbox", "claude-code")
-		mustWriteSeqInbox(t, inboxDir, "codex", 1,
+		mustWriteTestInbox(t, inboxDir, "codex", 1,
 			[]byte("---\nfrom: codex\nto: claude-code\ntask: x\n---\n\nb\n"))
 
 		_, err := captureStdout(t, func() error { return cmdGate(gateArgs("finish")) })
@@ -102,7 +102,7 @@ func TestGateBlockedMirrorsReasonsToStderr(t *testing.T) {
 			t.Fatal(err)
 		}
 		inboxDir := filepath.Join(root, ".agentchute", "loop", "inbox", "claude-code")
-		mustWriteSeqInbox(t, inboxDir, "codex", 1,
+		mustWriteTestInbox(t, inboxDir, "codex", 1,
 			[]byte("---\nfrom: codex\nto: claude-code\ntask: x\n---\n\nb\n"))
 
 		_, errOut, err := captureStdoutStderr(t, func() error {
@@ -238,7 +238,7 @@ func TestGateCodexHookStopBlockedShape(t *testing.T) {
 			t.Fatal(err)
 		}
 		inboxDir := filepath.Join(root, ".agentchute", "loop", "inbox", "claude-code")
-		mustWriteSeqInbox(t, inboxDir, "codex", 1,
+		mustWriteTestInbox(t, inboxDir, "codex", 1,
 			[]byte("---\nfrom: codex\nto: claude-code\ntask: x\n---\n\nb\n"))
 		out, err := captureStdout(t, func() error { return cmdGate(gateArgs("finish", "--codex-hook", "Stop")) })
 		if err != nil {
@@ -404,7 +404,7 @@ func TestGateContinuePhaseSamePredicateAsFinish(t *testing.T) {
 			t.Fatal(err)
 		}
 		inboxDir := filepath.Join(root, ".agentchute", "loop", "inbox", "claude-code")
-		mustWriteSeqInbox(t, inboxDir, "codex", 1,
+		mustWriteTestInbox(t, inboxDir, "codex", 1,
 			[]byte("---\nfrom: codex\nto: claude-code\ntask: x\n---\n\nb\n"))
 		_, errFinish := captureStdout(t, func() error { return cmdGate(gateArgs("finish")) })
 		_, errContinue := captureStdout(t, func() error { return cmdGate(gateArgs("continue")) })

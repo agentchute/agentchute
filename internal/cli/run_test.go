@@ -850,7 +850,7 @@ func TestRunnerPoll_WakesOnBackdatedFilename(t *testing.T) {
 	inbox := cfg.AgentInboxDir("runner-test")
 
 	// A message is already present before the runner ever polls.
-	newer := filepath.Join(inbox, loop.MsgID{From: "codex", Seq: 5}.Filename())
+	newer := filepath.Join(inbox, fixtureMessageID("", "codex", 5).Filename())
 	mustWrite(t, newer, []byte("newer"))
 
 	rt.pollOnce()
@@ -987,7 +987,7 @@ func TestRunnerStartupMailCues(t *testing.T) {
 	rt := newPollTestRuntime(t, cfg, "runner-test")
 	rt.opts.IntervalSeconds = 5 // ticker must not fire during this test
 	inbox := cfg.AgentInboxDir("runner-test")
-	mustWriteSeqInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\nto: runner-test\n---\n\nhi\n"))
+	mustWriteTestInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\nto: runner-test\n---\n\nhi\n"))
 
 	rt.pollWG.Add(1)
 	go rt.pollLoop()
@@ -1021,7 +1021,7 @@ func TestInjectIfPendingSkipClearsPendingWake(t *testing.T) {
 	defer rt.diag.close()
 
 	inbox := cfg.AgentInboxDir("runner-test")
-	mustWriteSeqInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\nto: runner-test\n---\n\nhi\n"))
+	mustWriteTestInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\nto: runner-test\n---\n\nhi\n"))
 	msgs, _, err := loop.ListInboxMessagesWithSkipped(inbox)
 	if err != nil {
 		t.Fatal(err)
@@ -1194,7 +1194,7 @@ func TestRunnerDrainedPeriodResetsThroughProductionPath(t *testing.T) {
 	defer rt.diag.close()
 	inbox := cfg.AgentInboxDir("runner-test")
 
-	first := filepath.Join(inbox, loop.MsgID{From: "codex", Seq: 1}.Filename())
+	first := filepath.Join(inbox, fixtureMessageID("", "codex", 1).Filename())
 	mustWrite(t, first, []byte("first"))
 
 	// Establish the precondition a real successful injection would leave:
@@ -1221,7 +1221,7 @@ func TestRunnerDrainedPeriodResetsThroughProductionPath(t *testing.T) {
 
 	// A brand-new message arriving right after must cue within one tick,
 	// recue=false — not wait out recueInterval as a misclassified continuation.
-	second := filepath.Join(inbox, loop.MsgID{From: "codex", Seq: 2}.Filename())
+	second := filepath.Join(inbox, fixtureMessageID("", "codex", 2).Filename())
 	mustWrite(t, second, []byte("second"))
 	rt.pollOnce()
 	recue, had := rt.drainWakeRecue()

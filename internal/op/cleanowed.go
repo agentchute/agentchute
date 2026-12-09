@@ -58,10 +58,10 @@ func CleanOwed(cfg *loop.Config, ctx Context, req CleanOwedReq) (CleanOwedResp, 
 			return fmt.Errorf("load owed ledger: %w", err)
 		}
 		expired := ledger.ExpiredOwed(now)
-		// Keyed by OwedKey, not counted: RecordOwed is idempotent per key and
+		// Keyed by TsID, not counted: RecordOwed is idempotent per key and
 		// cannot create two entries with the same identity, so this can never
 		// observe a real duplicate through normal use.
-		expiredKeys := make(map[loop.OwedKey]bool, len(expired))
+		expiredKeys := make(map[loop.TsID]bool, len(expired))
 		for _, e := range expired {
 			resp.Pruned = append(resp.Pruned, e.Key().RefString())
 			expiredKeys[e.Key()] = true

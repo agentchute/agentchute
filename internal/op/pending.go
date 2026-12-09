@@ -55,8 +55,8 @@ func Pending(cfg *loop.Config, ctx Context, req PendingReq, emit func(Event) err
 			return sum, fmt.Errorf("list inbox: %w", err)
 		}
 	}
-	sum.Malformed = len(skipped)
-	sum.Held = loop.HeldCount(cfg, agentID)
+	sum.Held, sum.Malformed = loop.HeldCounts(cfg, agentID)
+	sum.Malformed += len(skipped)
 
 	for _, msg := range msgs {
 		ev := MessageEvent{

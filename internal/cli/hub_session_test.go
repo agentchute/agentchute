@@ -23,7 +23,7 @@ func TestHubRejectsMalformedReceiveCondition(t *testing.T) {
 	for _, invalid := range []string{`null`, `""`, `{}`, `123`, `"bad"`} {
 		t.Run(invalid, func(t *testing.T) {
 			pool, cfg := newHubPool(t)
-			mustWriteSeqInbox(t, cfg.AgentClaimedDir("codex"), "alice", 1, []byte("held"))
+			mustWriteTestInbox(t, cfg.AgentClaimedDir("codex"), "alice", 1, []byte("held"))
 			s := startHubSession(t, pool, "codex", hubSessionTiming{}, nil, nil)
 			if err := s.writer.Write(hubwire.Hello{RequestBase: hubwire.RequestBase{T: "hello", ID: 1}, Proto: hubwire.Protocol, V: 2, MinV: 2, Agent: "codex"}, nil); err != nil {
 				t.Fatal(err)

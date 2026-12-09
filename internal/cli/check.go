@@ -27,8 +27,7 @@ import (
 const oldMailBannerAfter = 24 * time.Hour
 
 // messageAge returns how long ago msg was sent, relative to now. The lister
-// populates msg.Timestamp from the embedded timestamp for new-format messages
-// and from file mtime for legacy seq messages.
+// populates msg.Timestamp from the delivery filename.
 func messageAge(msg loop.Message, now time.Time) time.Duration {
 	return now.Sub(msg.Timestamp)
 }

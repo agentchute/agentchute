@@ -464,7 +464,7 @@ func (s *hubSession) emitter(re int64, pendingBody bool) func(op.Event) error {
 			return s.write(hubwire.Note{ResponseBase: hubwire.ResponseBase{T: "note", Re: re}, Level: event.Note.Level, Msg: event.Note.Msg}, nil)
 		case event.Owed != nil:
 			o := event.Owed
-			return s.write(hubwire.OwedItem{ResponseBase: hubwire.ResponseBase{T: "owed-item", Re: re}, To: o.To, From: o.From, Seq: o.Seq, Stamp: o.Stamp, Suffix: o.Suffix, By: o.By, RecordedAt: o.RecordedAt, Ref: o.Ref}, nil)
+			return s.write(hubwire.OwedItem{ResponseBase: hubwire.ResponseBase{T: "owed-item", Re: re}, To: o.To, From: o.From, Stamp: o.Stamp, Suffix: o.Suffix, By: o.By, RecordedAt: o.RecordedAt, Ref: o.Ref}, nil)
 		default:
 			a := event.Ack
 			return s.write(hubwire.AckItem{ResponseBase: hubwire.ResponseBase{T: "ack-item", Re: re}, Filename: a.Filename, ArchivePath: a.ArchivePath}, nil)

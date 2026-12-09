@@ -145,7 +145,7 @@ func TestSendSpoolRetryPreservesAskSemantics(t *testing.T) {
 
 func TestSendSpoolRetryPreservesReplyTo(t *testing.T) {
 	root, cfg := setupSendFixture(t)
-	const ref = "to-claude-code_from-codex_seq-00000000000000000001"
+	ref := fixtureMessageID("claude-code", "codex", 1).RefString()
 	body := "reply body"
 
 	var sendErr error

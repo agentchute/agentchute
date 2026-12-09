@@ -19,7 +19,7 @@ func TestPrintStatusIncludesAgentsAndInboxDepth(t *testing.T) {
 	}
 	mustMkdir(t, cfg.AgentsDir())
 	mustMkdir(t, cfg.AgentInboxDir("codex"))
-	mustWriteSeqInbox(t, cfg.AgentInboxDir("codex"), "claude-code", 1, []byte("hi"))
+	mustWriteTestInbox(t, cfg.AgentInboxDir("codex"), "claude-code", 1, []byte("hi"))
 
 	now := time.Date(2026, 5, 9, 16, 40, 0, 0, time.UTC)
 	regs := map[string]*loop.Registration{

@@ -1,6 +1,6 @@
 # Protocol v2.5 live-pool cutover
 
-Status: **executed 2026-07-31** on this repository's own pool; shipped as v1.5.0 (the same steps are recorded as history in CHANGELOG.md's v1.5.0 entry). Retained as the reference procedure for any pool upgrading from a pre-v2.5 install — follow the numbered steps against your own pool.
+Status: **executed 2026-07-31** on this repository's own pool; shipped as v1.5.0 (the same steps are recorded as history in CHANGELOG.md's v1.5.0 entry). These steps describe the v1.5.0 migration window. Before upgrading to a timestamp-only release, drain sequence-number mail and outstanding asks using a release that reads both formats. The timestamp-only reader quarantines unread and held sequence-number files and reports sequence-only obligation ledgers as invalid.
 
 Preconditions: all Group B slices merged to the release branch; Group A already live on the pool (it is wire-compatible and de-risks the break).
 

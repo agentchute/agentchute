@@ -138,18 +138,16 @@
     },
     {
       "id": "DR1",
-      "kind": "dual_read_listing",
-      "name": "old-grammar, new-grammar, and garbage names all classify correctly during the migration window",
+      "kind": "timestamp_listing",
+      "name": "only timestamp names are listed as messages",
       "applies_to": [
         "inbox"
       ],
-      "old_names": [
-        "from-codex-agentchute_seq-00000000000000000001.md"
-      ],
-      "new_names": [
+      "valid_names": [
         "20260730T182415123456Z_from-codex-agentchute_r9f2c04aa71de4b02b6d1c33f08e95a17.md"
       ],
-      "garbage_names": [
+      "invalid_names": [
+        "from-codex-agentchute_seq-00000000000000000001.md",
         "not-a-message.md",
         "README.md",
         "2026-05-09T16-32-00-123456Z_from-alice_msg-ab12.md"

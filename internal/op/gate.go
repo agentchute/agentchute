@@ -127,8 +127,9 @@ func evaluateGate(cfg *loop.Config, agentID string, req GateReq, now time.Time) 
 	// committed by `ack`. NON-BLOCKING; surfaced so the operator knows work is
 	// mid-flight. A read error is ignored (best-effort, like the owed read).
 	claimedResidue := 0
-	if residue, rerr := loop.ListClaimedMessages(cfg.AgentClaimedDir(agentID)); rerr == nil {
+	if residue, malformedHeld, rerr := loop.ListClaimedMessagesWithSkipped(cfg.AgentClaimedDir(agentID)); rerr == nil {
 		claimedResidue = len(residue)
+		skipped = append(skipped, malformedHeld...)
 	}
 
 	// Registration check (§5.3): every phase blocks on missing registration;

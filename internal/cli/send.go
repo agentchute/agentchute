@@ -31,8 +31,7 @@ var sendStdin = os.Stdin
 //     obligation (the sole reply-obligation mechanism, v0.9.0).
 //   - --reply-to:   emits the `in_reply_to` frontmatter ref. When the asker
 //     consumes this reply, their `.owed` obligation for the referenced
-//     identity discharges (ClearOwed, check.go — both ref grammars are
-//     accepted). There is NO recipient-side ledger — reply obligations are
+//     identity discharges (ClearOwed). There is NO recipient-side ledger — reply obligations are
 //     asker-owned only.
 //   - --json:       structured output (filename, path).
 func cmdSend(args []string) error {
@@ -306,7 +305,7 @@ func cmdSendWithOp(args []string, send sendOperation) error {
 	}
 
 	// Asker-owned obligation (protocol-v2 / Gate 5): when we ASK for a reply,
-	// record that WE are owed a reply to (to=recipient, from=us, seq) by a
+	// record that WE are owed a reply to the committed delivery by a
 	// deadline. This is the NEW obligation authority — held ASKER-side in `.owed`
 	// (not the recipient's pending ledger), surfaced by our OWN gate as a
 	// non-blocking dead-recipient warning. The recipient echoes id.RefString() as

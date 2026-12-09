@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -36,34 +37,27 @@ func mustRead(t *testing.T, path string) []byte {
 	return data
 }
 
-// mustWriteSeqInbox drops a canonical (from,seq) message file directly into
-// inboxDir. It replaces the removed loop.WriteInboxMessage nonce-writer as a
-// test fixture: the on-disk name is the canonical from-<from>_seq-<020d>.md that
-// production's send path writes, so listers/gates/pending/status treat it as a
-// real message. Seq must be unique per (from) within inboxDir to avoid collision.
-func mustWriteSeqInbox(t *testing.T, inboxDir, from string, seq uint64, content []byte) {
+var fixtureStamp = loop.FormatStamp(time.Now())
+
+func fixtureMessageID(to, from string, n uint64) loop.TsID {
+	return loop.TsID{To: to, From: from, Stamp: fixtureStamp, Suffix: fmt.Sprintf("%032x", n)}
+}
+
+func mustWriteTestInbox(t *testing.T, inboxDir, from string, n uint64, content []byte) {
 	t.Helper()
-	name := loop.MsgID{From: from, Seq: seq}.Filename()
-	mustWrite(t, filepath.Join(inboxDir, name), content)
+	mustWriteTsInbox(t, inboxDir, fixtureMessageID("", from, n), content)
+}
+
+func mustWriteAgedInbox(t *testing.T, inboxDir, from string, n uint64, content []byte, age time.Duration) {
+	t.Helper()
+	id := fixtureMessageID("", from, n)
+	id.Stamp = loop.FormatStamp(time.Now().Add(-age))
+	mustWriteTsInbox(t, inboxDir, id, content)
 }
 
 func mustWriteTsInbox(t *testing.T, inboxDir string, id loop.TsID, content []byte) {
 	t.Helper()
 	mustWrite(t, filepath.Join(inboxDir, id.Filename()), content)
-}
-
-// mustWriteAgedInbox is mustWriteSeqInbox plus a back-dated mtime, for tests
-// exercising the check age banner (v2.5 plan A3, C18): age is sourced from
-// file mtime today (Message.Timestamp), so back-dating mtime is how a test
-// makes a message read as `age` old.
-func mustWriteAgedInbox(t *testing.T, inboxDir, from string, seq uint64, content []byte, age time.Duration) {
-	t.Helper()
-	mustWriteSeqInbox(t, inboxDir, from, seq, content)
-	path := filepath.Join(inboxDir, loop.MsgID{From: from, Seq: seq}.Filename())
-	aged := time.Now().Add(-age)
-	if err := os.Chtimes(path, aged, aged); err != nil {
-		t.Fatal(err)
-	}
 }
 
 // clearGuardEnv resets both guard-enablement env vars (v2.5 plan A7/C22) to

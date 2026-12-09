@@ -211,7 +211,7 @@ func TestSendReplyToWithoutMatchingEntryIsSilent(t *testing.T) {
 	root, _ := setupSendFixture(t)
 	withCwd(t, root, func() {
 		err := cmdSend([]string{"--from", "claude-code", "--to", "codex",
-			"--reply-to", "to-codex_from-claude-code_seq-00000000000000000009",
+			"--reply-to", fixtureMessageID("codex", "claude-code", 9).RefString(),
 			"--body", "b"})
 		if err != nil {
 			t.Errorf("err = %v, want nil (unmatched --reply-to is a benign threading hint)", err)

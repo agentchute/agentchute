@@ -258,11 +258,11 @@ func TestMintStampFenceMismatchAborts(t *testing.T) {
 func TestSendTsMessageWithCommitReportsPostLinkSyncFailure(t *testing.T) {
 	cfg := newSeqTestConfig(t)
 	mkFreshRecipient(t, cfg, "bob")
-	originalSync := syncSeqInboxDir
-	syncSeqInboxDir = func(string) error {
+	originalSync := syncDeliveryDir
+	syncDeliveryDir = func(string) error {
 		return errors.New("forced post-link sync failure")
 	}
-	defer func() { syncSeqInboxDir = originalSync }()
+	defer func() { syncDeliveryDir = originalSync }()
 
 	id, committed, err := SendTsMessageWithCommit(cfg, "alice", "bob", []byte("landed"), "")
 	if err == nil || err.Error() != "forced post-link sync failure" {

@@ -34,15 +34,9 @@ type testVector struct {
 	InvalidMessage vectorMsg `json:"invalid_message,omitempty"`
 	MalformedItems []string  `json:"malformed_items,omitempty"`
 
-	// TS1 (filename_grammar): a parse/sort/reject table over the C3 grammar.
+	// TS1 and DR1 exercise canonical and unrecognized names.
 	ValidNames   []string `json:"valid_names,omitempty"`
 	InvalidNames []string `json:"invalid_names,omitempty"`
-
-	// DR1 (dual_read_listing): a mixed inbox of old-grammar, new-grammar, and
-	// garbage names, classified via classifyInboxName.
-	OldNames     []string `json:"old_names,omitempty"`
-	NewNames     []string `json:"new_names,omitempty"`
-	GarbageNames []string `json:"garbage_names,omitempty"`
 
 	// FM1/FM2 (frontmatter_accept/frontmatter_reject): the one flat
 	// key:value envelope grammar's accept and reject tables (v2.5 plan B8),

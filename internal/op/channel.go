@@ -197,10 +197,11 @@ func (c *Channel) Tick(TickReq) (TickResp, error) {
 	}
 	resp.Pending = len(msgs)
 	resp.Skipped = len(skipped)
-	held, heldErr := loop.ListClaimedMessages(c.cfg.AgentClaimedDir(c.ctx.ActorID))
+	held, malformedHeld, heldErr := loop.ListClaimedMessagesWithSkipped(c.cfg.AgentClaimedDir(c.ctx.ActorID))
 	if heldErr != nil {
 		resp.Warnings = append(resp.Warnings, fmt.Sprintf("list held mail: %v", heldErr))
 	} else {
+		resp.Skipped += len(malformedHeld)
 		set := loop.HeldSet(held)
 		resp.Held = &set
 	}

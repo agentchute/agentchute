@@ -1,6 +1,8 @@
 package loop
 
 import (
+	"bytes"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -30,7 +32,7 @@ func TestLoadOwedLedgerMissingReturnsEmpty(t *testing.T) {
 func TestRecordThenClearOnMatchingReply(t *testing.T) {
 	cfg := newOwedTestConfig(t)
 	now := time.Date(2026, 6, 30, 12, 0, 0, 0, time.UTC)
-	key := MsgID{To: "bob", From: "alice", Seq: 1}
+	key := fixtureMessageID("bob", "alice", 1)
 
 	if err := RecordOwed(cfg, "alice", key, now.Add(time.Hour), now); err != nil {
 		t.Fatalf("RecordOwed: %v", err)
@@ -106,39 +108,15 @@ func TestRecordOwedRejectsFilenameTsIDUntilRecipientIsSet(t *testing.T) {
 	}
 }
 
-func TestClearOwedMatchesOnlySameIdentityForm(t *testing.T) {
-	cfg := newOwedTestConfig(t)
-	now := time.Now()
-	tsKey := TsID{
-		To:     "bob",
-		From:   "alice",
-		Stamp:  "20260730T182415123456Z",
-		Suffix: testTsSuffix,
-	}
-	if err := RecordOwed(cfg, "alice", tsKey, now.Add(time.Hour), now); err != nil {
-		t.Fatal(err)
-	}
-	if err := ClearOwed(cfg, "alice", MsgID{To: "bob", From: "alice", Seq: 1}); err != nil {
-		t.Fatal(err)
-	}
-	ledger, err := LoadOwedLedger(cfg, "alice")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(ledger.Owed) != 1 || !ledger.Owed[0].MatchesRef(tsKey) {
-		t.Fatalf("legacy key cleared timestamp obligation: %+v", ledger.Owed)
-	}
-}
-
 func TestClearNonMatchingLeavesObligation(t *testing.T) {
 	cfg := newOwedTestConfig(t)
 	now := time.Now()
-	key := MsgID{To: "bob", From: "alice", Seq: 1}
+	key := fixtureMessageID("bob", "alice", 1)
 	if err := RecordOwed(cfg, "alice", key, now.Add(time.Hour), now); err != nil {
 		t.Fatal(err)
 	}
 	// A non-matching in_reply_to (different seq) must NOT clear it.
-	if err := ClearOwed(cfg, "alice", MsgID{To: "bob", From: "alice", Seq: 99}); err != nil {
+	if err := ClearOwed(cfg, "alice", fixtureMessageID("bob", "alice", 99)); err != nil {
 		t.Fatal(err)
 	}
 	ledger, _ := LoadOwedLedger(cfg, "alice")
@@ -146,7 +124,7 @@ func TestClearNonMatchingLeavesObligation(t *testing.T) {
 		t.Fatalf("non-matching clear must leave obligation; got %d", len(ledger.OutstandingOwed()))
 	}
 	// Different recipient (To) also must not clear.
-	if err := ClearOwed(cfg, "alice", MsgID{To: "carol", From: "alice", Seq: 1}); err != nil {
+	if err := ClearOwed(cfg, "alice", fixtureMessageID("carol", "alice", 1)); err != nil {
 		t.Fatal(err)
 	}
 	ledger, _ = LoadOwedLedger(cfg, "alice")
@@ -159,7 +137,7 @@ func TestExpiredOwedSurfacesDeadRecipient(t *testing.T) {
 	cfg := newOwedTestConfig(t)
 	now := time.Date(2026, 6, 30, 12, 0, 0, 0, time.UTC)
 	// Deadline already in the past relative to "now+2h".
-	key := MsgID{To: "bob", From: "alice", Seq: 1}
+	key := fixtureMessageID("bob", "alice", 1)
 	if err := RecordOwed(cfg, "alice", key, now.Add(time.Hour), now); err != nil {
 		t.Fatal(err)
 	}
@@ -182,7 +160,7 @@ func TestExpiredOwedSurfacesDeadRecipient(t *testing.T) {
 func TestRecordOwedIdempotentOnSameKey(t *testing.T) {
 	cfg := newOwedTestConfig(t)
 	now := time.Now()
-	key := MsgID{To: "bob", From: "alice", Seq: 1}
+	key := fixtureMessageID("bob", "alice", 1)
 	for i := 0; i < 3; i++ {
 		if err := RecordOwed(cfg, "alice", key, now.Add(time.Hour), now); err != nil {
 			t.Fatalf("RecordOwed #%d: %v", i, err)
@@ -198,7 +176,7 @@ func TestSaveOwedLedgerRoundTrips(t *testing.T) {
 	cfg := newOwedTestConfig(t)
 	now := time.Date(2026, 6, 30, 12, 0, 0, 0, time.UTC).UTC()
 	in := &OwedLedger{Owed: []OwedEntry{
-		{To: "bob", From: "alice", Seq: 1, By: now.Add(time.Hour), RecordedAt: now},
+		{To: "bob", From: "alice", Stamp: "20260730T182415123457Z", Suffix: testTsSuffix, By: now.Add(time.Hour), RecordedAt: now},
 		{To: "carol", From: "alice", Stamp: "20260730T182415123456Z", Suffix: testTsSuffix, By: now.Add(2 * time.Hour), RecordedAt: now},
 	}}
 	if err := SaveOwedLedger(cfg, "alice", in); err != nil {
@@ -211,7 +189,7 @@ func TestSaveOwedLedgerRoundTrips(t *testing.T) {
 	if len(out.Owed) != 2 {
 		t.Fatalf("round-trip count = %d, want 2", len(out.Owed))
 	}
-	if out.Owed[0].To != "bob" || out.Owed[0].Seq != 1 || !out.Owed[0].By.Equal(now.Add(time.Hour)) {
+	if out.Owed[0].To != "bob" || out.Owed[0].Key() != in.Owed[0].Key() || !out.Owed[0].By.Equal(now.Add(time.Hour)) {
 		t.Fatalf("entry 0 mismatch: %+v", out.Owed[0])
 	}
 	if out.Owed[1].To != "carol" || out.Owed[1].Stamp != "20260730T182415123456Z" || out.Owed[1].Suffix != testTsSuffix {
@@ -233,7 +211,7 @@ func TestLoadOwedLedgerRejectsCorrupt(t *testing.T) {
 func TestLoadOwedLedgerRejectsNonCanonical(t *testing.T) {
 	cfg := newOwedTestConfig(t)
 	// Valid JSON but an invalid agent_id in `to` (path-escaping defense).
-	bad := []byte(`{"owed":[{"to":"../evil","from":"alice","seq":1,"by":"2026-06-30T13:00:00Z","recorded_at":"2026-06-30T12:00:00Z"}]}`)
+	bad := []byte(`{"owed":[{"to":"../evil","from":"alice","stamp":"20260730T182415123456Z","suffix":"9f2c04aa71de4b02b6d1c33f08e95a17","by":"2026-06-30T13:00:00Z","recorded_at":"2026-06-30T12:00:00Z"}]}`)
 	if err := atomicWriteFile(owedPath(cfg, "alice"), bad); err != nil {
 		t.Fatal(err)
 	}
@@ -241,22 +219,22 @@ func TestLoadOwedLedgerRejectsNonCanonical(t *testing.T) {
 		t.Fatal("non-canonical to must be rejected on load")
 	}
 
-	// Neither identity form is non-canonical.
-	badSeq := []byte(`{"owed":[{"to":"bob","from":"alice","seq":0,"by":"2026-06-30T13:00:00Z","recorded_at":"2026-06-30T12:00:00Z"}]}`)
+	// A retired sequence number cannot supply a delivery identity.
+	badSeq := []byte(`{"owed":[{"to":"bob","from":"alice","seq":1,"by":"2026-06-30T13:00:00Z","recorded_at":"2026-06-30T12:00:00Z"}]}`)
 	if err := atomicWriteFile(owedPath(cfg, "alice"), badSeq); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := LoadOwedLedger(cfg, "alice"); err == nil {
-		t.Fatal("entry with neither identity form must be rejected on load")
+		t.Fatal("sequence-only entry must be rejected on load")
 	}
 
-	// Both identity forms are non-canonical.
-	both := []byte(`{"owed":[{"to":"bob","from":"alice","seq":1,"stamp":"20260730T182415123456Z","suffix":"9f2c04aa71de4b02b6d1c33f08e95a17","by":"2026-06-30T13:00:00Z","recorded_at":"2026-06-30T12:00:00Z"}]}`)
-	if err := atomicWriteFile(owedPath(cfg, "alice"), both); err != nil {
-		t.Fatal(err)
+	now := time.Now()
+	if err := RecordOwed(cfg, "alice", fixtureMessageID("bob", "alice", 1), now.Add(time.Hour), now); err == nil {
+		t.Fatal("overwrote legacy ledger")
 	}
-	if _, err := LoadOwedLedger(cfg, "alice"); err == nil {
-		t.Fatal("entry with both identity forms must be rejected on load")
+	raw, err := os.ReadFile(owedPath(cfg, "alice"))
+	if err != nil || !bytes.Equal(raw, badSeq) {
+		t.Fatalf("legacy ledger changed: %q, %v", raw, err)
 	}
 
 	// A partial timestamp identity is non-canonical.
@@ -273,7 +251,7 @@ func TestRecordOwedRejectsForeignAsker(t *testing.T) {
 	cfg := newOwedTestConfig(t)
 	now := time.Now()
 	// key.From must equal the ledger owner (asker).
-	if err := RecordOwed(cfg, "alice", MsgID{To: "bob", From: "mallory", Seq: 1}, now.Add(time.Hour), now); err == nil {
+	if err := RecordOwed(cfg, "alice", fixtureMessageID("bob", "mallory", 1), now.Add(time.Hour), now); err == nil {
 		t.Fatal("RecordOwed must reject key.From != asker")
 	}
 }

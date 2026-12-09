@@ -27,7 +27,6 @@ class Msg:
     in_reply_to: str = ""
     key: str = ""
     extra: dict[str, str] = field(default_factory=dict)
-    seq: int = 0
 
 
 class InboxBinding:
@@ -35,7 +34,6 @@ class InboxBinding:
         self._lock = threading.Lock()
         self._inbox: dict[str, list[Msg]] = {}
         self._seen: dict[str, float] = {}
-        self._delivered: set[tuple[str, str, int]] = set()
         self._crash_after_act = False
         self.window = 30.0
 
@@ -60,11 +58,6 @@ class InboxBinding:
         with self._lock:
             if to not in self._inbox:
                 raise ValueError(f"unknown recipient {to!r}")
-            if msg.seq:
-                key = (to, msg.from_id, msg.seq)
-                if key in self._delivered:
-                    return
-                self._delivered.add(key)
             self._inbox[to].append(msg)
 
     def stage_delivery(self, to: str, msg: Msg) -> callable:
@@ -95,9 +88,7 @@ class InboxBinding:
                 raise RuntimeError("simulated crash after act")
             with self._lock:
                 if self._inbox.get(agent):
-                    removed = self._inbox[agent].pop(0)
-                    if removed.seq:
-                        self._delivered.discard((agent, removed.from_id, removed.seq))
+                    self._inbox[agent].pop(0)
                 self._seen[agent] = time.time()
             count += 1
         return count
@@ -119,7 +110,6 @@ def msg(data: dict) -> Msg:
         in_reply_to=data.get("in_reply_to", ""),
         key=data.get("key", ""),
         extra=data.get("extra", {}),
-        seq=data.get("seq", 0),
     )
 
 

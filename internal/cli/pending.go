@@ -134,7 +134,7 @@ func cmdPending(args []string) error {
 				}
 				entries = append(entries, entry)
 			case ev.Owed != nil:
-				owedEntries = append(owedEntries, loop.OwedEntry{To: ev.Owed.To, From: ev.Owed.From, Seq: ev.Owed.Seq, Stamp: ev.Owed.Stamp, Suffix: ev.Owed.Suffix, By: ev.Owed.By, RecordedAt: ev.Owed.RecordedAt})
+				owedEntries = append(owedEntries, loop.OwedEntry{To: ev.Owed.To, From: ev.Owed.From, Stamp: ev.Owed.Stamp, Suffix: ev.Owed.Suffix, By: ev.Owed.By, RecordedAt: ev.Owed.RecordedAt})
 			}
 			return nil
 		}
@@ -166,8 +166,8 @@ func cmdPending(args []string) error {
 				return fmt.Errorf("list inbox: %w", listErr)
 			}
 		}
-		malformed = len(skipped)
-		held = loop.HeldCount(cfg, agentID)
+		held, malformed = loop.HeldCounts(cfg, agentID)
+		malformed += len(skipped)
 		if owed, oerr := loop.LoadOwedLedger(cfg, agentID); oerr == nil {
 			owedEntries = owed.OutstandingOwed()
 		}

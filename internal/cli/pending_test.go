@@ -40,7 +40,7 @@ func TestReadFrontmatterRejectsOversizeFile(t *testing.T) {
 func TestPendingJSONIncludesOwed(t *testing.T) {
 	root, cfg := setupSendFixture(t)
 	now := time.Now().UTC()
-	key := loop.MsgID{To: "codex", From: "claude-code", Seq: 1}
+	key := fixtureMessageID("codex", "claude-code", 1)
 	if err := loop.RecordOwed(cfg, "claude-code", key, now.Add(30*time.Minute), now); err != nil {
 		t.Fatal(err)
 	}
@@ -50,12 +50,9 @@ func TestPendingJSONIncludesOwed(t *testing.T) {
 			t.Fatal(err)
 		}
 		var got struct {
-			Count           int `json:"count"`
-			OwedOutstanding int `json:"owed_outstanding"`
-			Owed            []struct {
-				To  string `json:"to"`
-				Seq uint64 `json:"seq"`
-			} `json:"owed"`
+			Count           int              `json:"count"`
+			OwedOutstanding int              `json:"owed_outstanding"`
+			Owed            []loop.OwedEntry `json:"owed"`
 		}
 		if jerr := json.Unmarshal([]byte(out), &got); jerr != nil {
 			t.Fatalf("unmarshal: %v\n%s", jerr, out)
@@ -66,8 +63,8 @@ func TestPendingJSONIncludesOwed(t *testing.T) {
 		if got.OwedOutstanding != 1 {
 			t.Errorf("OwedOutstanding = %d, want 1", got.OwedOutstanding)
 		}
-		if len(got.Owed) != 1 || got.Owed[0].To != "codex" || got.Owed[0].Seq != 1 {
-			t.Errorf("Owed = %+v, want [{to:codex seq:1}]", got.Owed)
+		if len(got.Owed) != 1 || got.Owed[0].Key() != key {
+			t.Errorf("Owed = %+v, want obligation %v", got.Owed, key)
 		}
 	})
 }
@@ -91,7 +88,7 @@ func TestOwedLineRendersTimestampIdentity(t *testing.T) {
 func TestPendingFailIfAnyDoesNotTriggerOnOwed(t *testing.T) {
 	root, cfg := setupSendFixture(t)
 	now := time.Now().UTC()
-	key := loop.MsgID{To: "codex", From: "claude-code", Seq: 1}
+	key := fixtureMessageID("codex", "claude-code", 1)
 	if err := loop.RecordOwed(cfg, "claude-code", key, now.Add(30*time.Minute), now); err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +105,7 @@ func TestPendingFailIfAnyDoesNotTriggerOnOwed(t *testing.T) {
 func TestPendingCodexHookSurfacesOwed(t *testing.T) {
 	root, cfg := setupSendFixture(t)
 	now := time.Now().UTC()
-	key := loop.MsgID{To: "codex", From: "claude-code", Seq: 1}
+	key := fixtureMessageID("codex", "claude-code", 1)
 	if err := loop.RecordOwed(cfg, "claude-code", key, now.Add(30*time.Minute), now); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +164,7 @@ func TestPendingCleanCodexHookText(t *testing.T) {
 func TestPendingClaudeHookUserPromptSubmitShape(t *testing.T) {
 	root, cfg := setupSendFixture(t)
 	now := time.Now().UTC()
-	key := loop.MsgID{To: "codex", From: "claude-code", Seq: 1}
+	key := fixtureMessageID("codex", "claude-code", 1)
 	if err := loop.RecordOwed(cfg, "claude-code", key, now.Add(30*time.Minute), now); err != nil {
 		t.Fatal(err)
 	}
@@ -239,7 +236,7 @@ func TestPendingReadsWhitespaceTolerantFrontmatter(t *testing.T) {
 		"   ---   \n" +
 		"\n" +
 		"body content\n"
-	mustWriteSeqInbox(t, inbox, "codex", 1, []byte(body))
+	mustWriteTestInbox(t, inbox, "codex", 1, []byte(body))
 	withCwd(t, root, func() {
 		out, err := captureStdout(t, func() error { return cmdPending(pendingArgs("--json")) })
 		if err != nil {
@@ -273,7 +270,7 @@ func TestPendingIsStrictlyReadOnlyAcrossManyInvocations(t *testing.T) {
 	// Seed inbox with 3 valid messages + 1 malformed file.
 	inbox := cfg.AgentInboxDir("claude-code")
 	for i := 0; i < 3; i++ {
-		mustWriteSeqInbox(t, inbox, "codex", uint64(i+1),
+		mustWriteTestInbox(t, inbox, "codex", uint64(i+1),
 			[]byte("---\nfrom: codex\nto: claude-code\ntask: x\n---\n\nb\n"))
 	}
 	malformed := filepath.Join(inbox, "not-a-valid-message-name.md")
@@ -343,7 +340,7 @@ func osWriteFile(path string, data []byte) error {
 func TestPendingInboxOnlyReportsZeroOwed(t *testing.T) {
 	root, cfg := setupSendFixture(t)
 	inbox := cfg.AgentInboxDir("claude-code")
-	mustWriteSeqInbox(t, inbox, "codex", 1,
+	mustWriteTestInbox(t, inbox, "codex", 1,
 		[]byte("---\nfrom: codex\nto: claude-code\ntask: hi\n---\n\nb\n"))
 	withCwd(t, root, func() {
 		out, err := captureStdout(t, func() error { return cmdPending(pendingArgs("--json")) })

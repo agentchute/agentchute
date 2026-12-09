@@ -51,7 +51,7 @@ func TestGuardLatchSetOnRedeliveredResidueDisplay(t *testing.T) {
 		// .claimed, with no latch (as if the guard had been off, or the
 		// process crashed before ever setting one).
 		claimedDir := cfg.AgentClaimedDir("bob")
-		mustWriteSeqInbox(t, claimedDir, "alice", 1, []byte("---\nfrom: alice\nto: bob\n---\n\nresidue\n"))
+		mustWriteTestInbox(t, claimedDir, "alice", 1, []byte("---\nfrom: alice\nto: bob\n---\n\nresidue\n"))
 
 		t.Setenv("AGENTCHUTE_SERVE_TOKEN", "tok-2")
 		t.Setenv("AGENTCHUTE_GUARD", "1")

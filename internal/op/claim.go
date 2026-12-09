@@ -159,6 +159,16 @@ func Claim(cfg *loop.Config, ctx Context, req ClaimReq, emit func(Event) error) 
 		return sum, fmt.Errorf("list inbox: %w", err)
 	}
 
+	claimedDir := cfg.AgentClaimedDir(agentID)
+
+	// FIRST: uncommitted residue from a crashed/un-acked prior turn. These were
+	// CLAIMED but never COMMITTED; re-deliver so the agent re-acts.
+	redelivered, malformedHeld, rerr := loop.ListClaimedMessagesWithSkipped(claimedDir)
+	if rerr != nil {
+		return sum, fmt.Errorf("list claimed residue: %w", rerr)
+	}
+	skipped = append(skipped, malformedHeld...)
+
 	// §11 protocol enforcement on filenames. Enforcement is a state mutation
 	// (file moves), so --no-archive reports and skips it.
 	if !req.NoArchive {
@@ -192,14 +202,6 @@ func Claim(cfg *loop.Config, ctx Context, req ClaimReq, emit func(Event) error) 
 		}
 	}
 
-	claimedDir := cfg.AgentClaimedDir(agentID)
-
-	// FIRST: uncommitted residue from a crashed/un-acked prior turn. These were
-	// CLAIMED but never COMMITTED; re-deliver so the agent re-acts.
-	redelivered, rerr := loop.ListClaimedMessages(claimedDir)
-	if rerr != nil {
-		return sum, fmt.Errorf("list claimed residue: %w", rerr)
-	}
 	// Counted from the LISTING, before any body is read, and load-bearing on
 	// the error path: the guard latch is armed by residue EXISTING, not by a
 	// message being displayed (§6.6/E1 — the lane holds claimed-but-unacked
@@ -408,12 +410,6 @@ func dischargeOwed(cfg *loop.Config, agentID string, msg loop.Message, content [
 	if ref == "" {
 		return nil
 	}
-	if key, ok := loop.ParseMsgIDRef(ref); ok && key.From == agentID && msg.Sender == key.To {
-		if err := loop.ClearOwed(cfg, agentID, key); err != nil {
-			return emit(NewNoteEvent(NoteWarn, fmt.Sprintf("failed to clear owed obligation %s: %v", ref, err)))
-		}
-		return nil
-	}
 	if key, ok := loop.ParseTsRef(ref); ok && key.From == agentID && msg.Sender == key.To {
 		if err := loop.ClearOwed(cfg, agentID, key); err != nil {
 			return emit(NewNoteEvent(NoteWarn, fmt.Sprintf("failed to clear owed obligation %s: %v", ref, err)))
@@ -426,9 +422,6 @@ func dischargeOwed(cfg *loop.Config, agentID string, msg loop.Message, content [
 // carry, in the message's own filename identity form, or "" when the filename
 // carries no parseable identity (the renderer then prints nothing).
 func replyRef(agentID, filename string) string {
-	if from, seq, ok := loop.ParseSeqFilename(filename); ok {
-		return (loop.MsgID{To: agentID, From: from, Seq: seq}).RefString()
-	}
 	if id, ok := loop.ParseTsFilename(filename); ok {
 		id.To = agentID
 		return id.RefString()
@@ -444,7 +437,6 @@ func owedEventOf(e loop.OwedEntry) OwedEvent {
 	return OwedEvent{
 		To:         e.To,
 		From:       e.From,
-		Seq:        e.Seq,
 		Stamp:      e.Stamp,
 		Suffix:     e.Suffix,
 		By:         e.By,

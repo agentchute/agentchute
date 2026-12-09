@@ -114,7 +114,7 @@ func TestTurnEndBlockedMirrorsReasonsToStderr(t *testing.T) {
 	withCwd(t, root, func() {
 		clearGuardEnv(t)
 		inboxDir := filepath.Join(root, ".agentchute", "loop", "inbox", "claude-code")
-		mustWriteSeqInbox(t, inboxDir, "codex", 1,
+		mustWriteTestInbox(t, inboxDir, "codex", 1,
 			[]byte("---\nfrom: codex\nto: claude-code\ntask: x\n---\n\nb\n"))
 
 		out, errOut, err := captureStdoutStderr(t, func() error {
@@ -161,7 +161,7 @@ func TestTurnEndCodexHookStopKeepsStderrSilentOnBlock(t *testing.T) {
 	withCwd(t, root, func() {
 		clearGuardEnv(t)
 		inboxDir := filepath.Join(root, ".agentchute", "loop", "inbox", "claude-code")
-		mustWriteSeqInbox(t, inboxDir, "codex", 1,
+		mustWriteTestInbox(t, inboxDir, "codex", 1,
 			[]byte("---\nfrom: codex\nto: claude-code\ntask: x\n---\n\nb\n"))
 
 		out, errOut, err := captureStdoutStderr(t, func() error {
@@ -188,7 +188,7 @@ func TestTurnEndDoesNotArchiveForeignLatchResidue(t *testing.T) {
 	withCwd(t, root, func() {
 		clearGuardEnv(t)
 		claimedDir := cfg.AgentClaimedDir("bob")
-		mustWriteSeqInbox(t, claimedDir, "alice", 1, []byte("---\nfrom: alice\nto: bob\n---\n\nresidue\n"))
+		mustWriteTestInbox(t, claimedDir, "alice", 1, []byte("---\nfrom: alice\nto: bob\n---\n\nresidue\n"))
 		if err := loop.SetGuardLatch(cfg, "bob", "tok-dead"); err != nil {
 			t.Fatal(err)
 		}
@@ -255,7 +255,7 @@ func TestTurnEndCodexHookStopBlockedShapeMatchesGate(t *testing.T) {
 			t.Fatal(err)
 		}
 		inboxDir := filepath.Join(root, ".agentchute", "loop", "inbox", "claude-code")
-		mustWriteSeqInbox(t, inboxDir, "codex", 1,
+		mustWriteTestInbox(t, inboxDir, "codex", 1,
 			[]byte("---\nfrom: codex\nto: claude-code\ntask: x\n---\n\nb\n"))
 		out, err := captureStdout(t, func() error {
 			return cmdTurnEnd(append(turnEndArgs(), "--codex-hook", "Stop"))
