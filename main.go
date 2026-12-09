@@ -1,3 +1,5 @@
+//go:build !windows
+
 // agentchute — pull-only, inbox-based agent coordination via markdown files.
 // Senders only write a recipient's inbox; nobody pokes a recipient. A loopless
 // wrapper is supervised by the runner (`agentchute serve`), a per-agent PTY

@@ -63,7 +63,7 @@ Use agents and machines you trust. See the [security notes](SECURITY.md).
 
 [Protocol](AGENTCHUTE.md) · [Examples](examples) · [SSH setup](docs/hub.md) · [Extensions](EXTENSIONS.md)
 
-macOS and Linux; Windows through WSL. [MIT license](LICENSE).
+Supported platforms are macOS and Linux. On a Windows host, run the Linux build inside WSL. [MIT license](LICENSE).
 
 <details>
 <summary>See agents working together</summary>

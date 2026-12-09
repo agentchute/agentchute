@@ -36,9 +36,7 @@ const (
 // The open is no-follow (O_NOFOLLOW on unix) and the regular-file check runs
 // against the OPENED fd (fstat), not a separate Lstat of the path. This closes
 // the Lstat→Open TOCTOU window where a peer swaps a vetted regular file for a
-// symlink between the check and the read. On unix the guarantee is structural;
-// on Windows (no portable O_NOFOLLOW) it degrades to a best-effort Lstat +
-// open, see openRegularNoFollow.
+// symlink between the check and the read.
 func ReadFileLimit(path string, max int64) ([]byte, error) {
 	f, err := openRegularNoFollow(path)
 	if err != nil {

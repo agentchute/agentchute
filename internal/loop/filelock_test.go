@@ -104,11 +104,7 @@ func TestWithAgentLock_SerializesConcurrentLedgerAppends(t *testing.T) {
 
 // TestWithAgentLock_MutualExclusionNoOverlap asserts the lock is real mutual
 // exclusion: across many concurrent holders, no two critical sections ever
-// overlap. This is the correctness property the Windows implementation must
-// satisfy — the prior O_CREATE|O_EXCL + age-based stale-reclaim could be stolen
-// from a live holder whose section ran long, double-holding the lock. The test
-// is portable (runs against whichever build-tagged impl is compiled) and uses
-// short critical sections well under any stale window.
+// overlap, even when one holder outlives its expected critical section.
 func TestWithAgentLock_MutualExclusionNoOverlap(t *testing.T) {
 	cfg := newLockTestConfig(t)
 	const agentID = "claude-code"

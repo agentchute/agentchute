@@ -94,9 +94,6 @@ func TestUpdateResyncFailureQuotesWhatSetupSaid(t *testing.T) {
 // runner, against a stand-in that writes to stderr and exits non-zero. It must
 // return what the child said AND still let the child's output through live.
 func TestUpdateRunResyncTeesTheChildStderr(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell stand-in for the child process")
-	}
 	dir := t.TempDir()
 	target := filepath.Join(dir, "agentchute")
 	script := "#!/bin/sh\necho 'progress on stdout'\necho 'init: AGENTCHUTE.md is a symlink' >&2\nexit 1\n"

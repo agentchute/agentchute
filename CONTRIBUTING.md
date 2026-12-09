@@ -59,7 +59,7 @@ Outside the reference CLI:
 - Built-in role/election machinery.
 - Configuration files (env vars + flags are enough).
 - Additional message formats (just markdown + frontmatter).
-- Native Windows support (WSL is fine).
+- Native Windows builds. WSL uses the Linux build.
 
 If you want any of those, fork it. We'd rather agentchute stay small.
 
