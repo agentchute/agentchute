@@ -38,7 +38,7 @@ var specMarkerRE = regexp.MustCompile(`<!-- agentchute-spec v(\d+) -->`)
 var embeddedSpecContent string
 
 const (
-	enrollmentVersion       = 37
+	enrollmentVersion       = 38
 	specVersion             = 2
 	gitignoreVersion        = 3
 	gitignoreBegin          = "# agentchute-gitignore v3 begin"
