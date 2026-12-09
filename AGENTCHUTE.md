@@ -142,7 +142,7 @@ Limits:
 - If the coordinator restarts, a running job's exit status can be lost.
 - A direct call must run without the lane's identity and without the project's hooks. Otherwise it can act on the coordinator's mail.
 
-How to do it: the direct-call recipe (`DIRECT-CALLS.md`) and the model and effort guide (`MODEL-CHOICE.md`), both in the AgentChute repository, https://github.com/agentchute/agentchute.
+See the [direct-call recipe](https://github.com/agentchute/agentchute/blob/main/docs/DIRECT-CALLS.md) and the [model and effort guide](https://github.com/agentchute/agentchute/blob/main/docs/MODEL-CHOICE.md).
 
 ## 7. Hosts today
 
