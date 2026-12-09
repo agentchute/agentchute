@@ -132,7 +132,8 @@ exec 3<&0
 cat <&3 > received &
 reader=$!
 trap 'kill "$reader" 2>/dev/null || true' EXIT
-printf '%s' "$AGENTCHUTE_GUARD" > guarded
+printf '%s' "$AGENTCHUTE_GUARD" > guarded.tmp
+mv guarded.tmp guarded
 while [ ! -f stop ]; do
     if [ "$1" != after-idle ]; then printf '.'; fi
     if [ -f run-hooks ] && [ ! -f hooks-done ]; then
@@ -360,9 +361,8 @@ func TestR6bLongIntervalServeChild(t *testing.T) {
 	if root == "" {
 		return
 	}
-	marker := filepath.Join(root, "host-started")
 	err := cmdServe([]string{"--as", "bob", "--vendor", "test", "--control-repo", root, "--attention", "manual", "--interval", "15",
-		"--", "/bin/sh", "-c", "touch " + shellQuote(marker) + "; sleep 14"})
+		"--", "/bin/cat"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,22 +386,34 @@ func TestR6bLiveRunnerLongIntervalModeShown(t *testing.T) {
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = child.Process.Kill(); _ = child.Wait() }()
+	// The test ends the host only after observing it between ticks.
+	defer func() {
+		_ = child.Process.Signal(os.Interrupt)
+		deadline := time.AfterFunc(4*time.Second, func() { _ = child.Process.Kill() })
+		defer deadline.Stop()
+		_ = child.Wait()
+	}()
 	waitUntil(t, 5*time.Second, func() bool { return strings.Contains(runnerAttention(cfg, "bob"), "attention manual") }, "fresh claim: mode never shown")
-	// 11 s after the first tick: the runner is alive, the next tick is 4 s away.
-	time.Sleep(11 * time.Second)
-	claim, err := loop.ReadServeClaim(cfg, "bob")
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, err := loop.LoadRunnerState(cfg, "bob")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if st.RunnerPID != child.Process.Pid || !processAlive(st.RunnerPID) || !loop.ClaimIsStale(claim, time.Now().UTC()) {
-		t.Fatalf("fixture: pid=%d child=%d alive=%v stale=%v", st.RunnerPID, child.Process.Pid, processAlive(st.RunnerPID), loop.ClaimIsStale(claim, time.Now().UTC()))
-	}
-	if got := runnerAttention(cfg, "bob"); !strings.Contains(got, "attention manual") {
-		t.Errorf("live runner between ticks (claim age %s): runnerAttention = %q", time.Since(claim.LastSeen).Round(time.Second), got)
-	}
+	waitUntil(t, 30*time.Second, func() bool {
+		var sampled bool
+		// Keep a poll renewal from changing the claim between the two reads.
+		err := loop.WithAgentLock(cfg, "bob", func() error {
+			claim, err := loop.ReadServeClaim(cfg, "bob")
+			if err != nil || !loop.ClaimIsStale(claim, time.Now().UTC()) {
+				return err
+			}
+			if claim.PID != child.Process.Pid || !processAlive(claim.PID) {
+				t.Fatalf("fixture: claim pid=%d, child=%d", claim.PID, child.Process.Pid)
+			}
+			if got := runnerAttention(cfg, "bob"); !strings.Contains(got, "attention manual") {
+				t.Errorf("live runner between ticks (claim age %s): runnerAttention = %q", time.Since(claim.LastSeen).Round(time.Second), got)
+			}
+			sampled = true
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sampled
+	}, "never observed a stale claim on the live runner")
 }
