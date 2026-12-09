@@ -179,9 +179,7 @@ The reference encoding is the canonical filename `<timestamp>_from-<from>_r<32he
 
 On a filename collision at the committed identity (an already-landed file at the identical `(to,from,timestamp,suffix)` — a same-microsecond mint colliding on suffix too, astronomically rare, or a genuinely resent attempt), the sender retries under a FRESH random suffix — `to`/`from`/`timestamp` held fixed — for a small bounded number of attempts, then hard-errors. A collision is **never** treated as "already delivered, done": that would silently drop whichever attempt lost the race. This is the wire-level meaning of at-most-once (§1) — delivery either lands under a genuinely fresh identity, or it does not land at all; there is no delivery-side dedup to fall back on.
 
-**Migration note (v2.5 dual-read window).** The reference implementation reads BOTH this timestamp grammar and the earlier per-`(from,to)` sequence-counter grammar (`from-<from>_seq-<020d>.md`) everywhere a name or reference is parsed — lister, claimed-lister, reply references, `.owed` matching, archive naming — and writes ONLY the new grammar. Per-sender FIFO is preserved across the cutover by sorting a sender's legacy-grammar messages before its timestamp-grammar messages, then sorting each grammar by its own monotonic key. Known migration-window limitation: if a pool writes timestamp-format messages, rolls back to writing legacy messages, then rolls forward again, the old-first ordering rule can place those rollback writes ahead of earlier timestamp writes — a two-transition edge case with no dedicated ordering machinery added for it (file mtime would be a worse cross-grammar key; copying and archiving perturb it). The old-format read paths are removed no earlier than the first post-2.5 minor release.
-
-A name that parses as neither grammar is unrecognized: skipped by the lister, quarantined by `check` (§11.1).
+An unrecognized filename in the inbox or its held mail is reported and quarantined by `check` (§11.1).
 
 ### 6.2 Sender flow
 1. Compose body (UTF-8).
@@ -220,7 +218,7 @@ Encoded as optional frontmatter — this section's own flat key:value grammar (b
 - `reply_required` (boolean, optional): an **advisory hint** that the sender wants a reply. The binding reply obligation is the asker's own `.owed` ledger (§6.6); `reply_required` stays on the wire as the one cross-agent coordination hint.
 - `in_reply_to` (optional): the canonical reference `to-<to>_from-<from>_<timestamp>_r<32hex>` of the message being answered. Consuming a reply whose `in_reply_to` matches one of the asker's outstanding `.owed` entries discharges that obligation.
 
-**Compatibility fields:** `message_id` is no longer emitted (removed in v0.9.0); the identity is `(to,from,timestamp,random-suffix)` (§6.1) and reply threading rides `in_reply_to` (the canonical reference above). A `message_id` on an older in-flight message is still tolerated on read (ignored — never the identity). `to`, `task`, and `status` are no longer part of the envelope or the reference CLI at all (`to` is encoded by location; a message's subject, if any, is a body convention — the first Markdown line — not a typed field). They carry no special-case compat handling anymore; a stray `task:`/`status:`/`to:` line on an old in-flight message is simply an unrecognized field, ignored per §6.5 like any other. A message using the earlier `to-<to>_from-<from>_seq-<020d>` reference form is still read during the dual-read window (§6.1).
+**Compatibility fields:** `message_id` is no longer emitted (removed in v0.9.0); the identity is `(to,from,timestamp,random-suffix)` (§6.1) and reply threading rides `in_reply_to` (the canonical reference above). A `message_id` on an older in-flight message is still tolerated on read (ignored — never the identity). `to`, `task`, and `status` are no longer part of the envelope or the reference CLI at all (`to` is encoded by location; a message's subject, if any, is a body convention — the first Markdown line — not a typed field). They carry no special-case compat handling anymore; a stray `task:`/`status:`/`to:` line on an old in-flight message is simply an unrecognized field, ignored per §6.5 like any other.
 
 **Frontmatter grammar (v2.5 plan B8).** One parser (`parseFrontmatter`, the reference CLI's `internal/loop/registration.go`) implements this for both message envelopes here and registration rows (§5.2) — one engine, not a per-context dialect, closing a historical validator/recorder skew where a message's envelope was gated by one parser and its fields read by another. It is a flat key:value format, not general YAML. The steps below are exact — verified line-for-line against `parseFrontmatter` and against the independent conformance reimplementation (`conformance/fm.go`); the two agree with each other on every point:
 
@@ -243,8 +241,8 @@ Receivers MUST ignore unrecognized frontmatter fields. `from` is required inform
 ### 6.6 Reply obligations (asker-owned only)
 Reply obligations are **asker-owned only**. The asker's `.owed` ledger is the **sole** reply-obligation mechanism (non-blocking warning + expiry). **Recipients are never blocked at finish by a `reply_required` message** — delivery is best-effort pull, with no forcing function once delivered.
 
-- When an agent sends `--ask` (reply-required), it records its own obligation in `state/<asker>/owed.json`: "I am owed a reply to `(to=recipient, from=me, seq)` by `<deadline>`" (default 30m; override with `--reply-by`). The ledger is single-writer, atomic-rename, and the gate reads only its OWN ledger — it never scans peers.
-- When the asker later consumes a reply whose `in_reply_to` references that `(to,from,seq)`, the obligation is cleared only if the consumed reply's canonical sender is the agent that owed the reply (idempotent).
+- When an agent sends `--ask` (reply-required), it records its own obligation in `state/<asker>/owed.json`: "I am owed a reply to `(to=recipient, from=me, timestamp, random-suffix)` by `<deadline>`" (default 30m; override with `--reply-by`). The ledger is single-writer, atomic-rename, and the gate reads only its OWN ledger — it never scans peers.
+- When the asker later consumes a reply whose `in_reply_to` references that `(to,from,timestamp,random-suffix)`, the obligation is cleared only if the consumed reply's canonical sender is the agent that owed the reply (idempotent).
 - The asker's gate surfaces **outstanding** and **expired** obligations as **non-blocking warnings**. An expired obligation is the asker-side dead-recipient signal: a dead recipient shows up twice over — the asker's expired `.owed` AND the recipient's own stale registration row (§9) — so the asker never waits on a corpse.
 - On the recipient side, consuming a `reply_required` message records **nothing** and merely **prints the reply-ref command** (`reply_required` is advisory on the wire). There is no recipient-side ledger and no `defer` command; both were removed in v0.9.0 (the `.owed` redesign). A reply is a normal `send --reply-to <ref>`, which discharges the asker's `.owed` when the asker consumes it.
 
@@ -334,9 +332,9 @@ Triggers include malformed inbox filenames, unparseable frontmatter, inbox files
 1. **Quarantine**: atomic move to `.agentchute/loop/malformed/`.
 2. **Continue**: do NOT block the sender or the turn.
 
-A well-formed canonical filename (either grammar, §6.1) is never quarantined; only a genuinely-unrecognized name is enforced on.
+A well-formed canonical filename (§6.1) is never quarantined; only a genuinely-unrecognized name is enforced on.
 
-Quarantine happens **pre-claim** (`check` validates before it claims, §6.3 step 2): a quarantined item is never claimed and never archived, so it never counts as **consumed**. It has no effect on the sender's monotonic floor (§6.1) either way — the floor is the sender's OWN durable per-sender state, not something a reader advances by claiming or quarantining a message, so a malformed item simply never touches it. It is never silently dropped: it persists as a file under `.agentchute/loop/malformed/` until an operator or agent inspects it. This is surfaced proactively, not just documented — `doctor`/`pending`/`boot` report the malformed count with a `check`-to-quarantine hint, and `gate` (including `--before finish`) blocks on any unquarantined malformed file until `check` runs.
+For new inbox items, quarantine happens **pre-claim** (`check` validates before it claims, §6.3 step 2): a quarantined item is never claimed and never archived, so it never counts as **consumed**. It has no effect on the sender's monotonic floor (§6.1) either way — the floor is the sender's OWN durable per-sender state, not something a reader advances by claiming or quarantining a message, so a malformed item simply never touches it. It is never silently dropped: it persists as a file under `.agentchute/loop/malformed/` until an operator or agent inspects it. This is surfaced proactively, not just documented — `doctor`/`pending`/`boot` report the malformed count with a `check`-to-quarantine hint, and `gate` (including `--before finish`) blocks on any unquarantined malformed file until `check` runs.
 
 ## 12. Non-goals
 - No non-filesystem **state substrate** in the reference CLI; the hub's SSH channel forwards *operations* to the one filesystem pool and is part of the reference implementation (§13). Sync/replication of loop state remains excluded.
@@ -616,9 +614,7 @@ See `README.md` or `examples/hooks/` for current Claude Code, Codex, Gemini CLI,
 
 ## Appendix C. Hand-protocol walkthrough
 
-The hand-protocol is exclusively for environments without the reference CLI binary; an agent with the reference CLI available MUST use the CLI rather than driving files by hand. A hand-protocol agent SHOULD coordinate to keep a single writer per id and a monotonic per-`(from,to)` counter, exactly as walked through below. The hand-protocol carries no multi-writer protection or fencing mechanism; preventing write collisions is a best-effort coordination task for the operator.
-
-**Divergence from the reference CLI (v2.5 plan B7):** this walkthrough's own counter-based grammar remains internally valid as a hand-driven mechanism — a hand operator who genuinely controls their own monotonic counter gets a real EEXIST-only-on-true-resend guarantee. But it is no longer what the reference CLI's own `send` does: `send` mints a timestamp+random-suffix identity per attempt (no counter, no idempotency key) and, on a collision, retries under a FRESH identity rather than treating `EEXIST` as "already landed." Reading this appendix as a description of the CLI's current wire behavior would be wrong; it describes a still-valid, but now CLI-divergent, alternative mechanism (see `EXTENSIONS.md`).
+The hand-protocol is exclusively for environments without the reference CLI binary; an agent with the reference CLI available MUST use the CLI rather than driving files by hand. A hand-protocol agent SHOULD coordinate to keep a single writer per id and a durable per-sender timestamp floor (§6.1), exactly as walked through below. The hand-protocol carries no multi-writer protection or fencing mechanism; preventing write collisions is a best-effort coordination task for the operator.
 
 ### C.1 Registration
 Write `.agentchute/loop/agents/<id>.md`:
@@ -634,15 +630,15 @@ last_seen: 2026-06-30T00:00:00Z
 ```
 
 ### C.2 Sending a message
-1. **Allocate seq**: read/advance your durable per-`(from,to)` counter (write-ahead). `seq=$((last_issued + 1))`.
-2. **Filename**: `name="from-${from}_seq-$(printf '%020d' "$seq").md"`.
-3. **Compose**: write Markdown + frontmatter (`from:`, optionally `reply_required: true`, `in_reply_to: to-<to>_from-<from>_seq-<020d>`) to a unique temp file.
-4. **Deliver**: `ln <tmp> .agentchute/loop/inbox/<to>/<name>` (no-overwrite; `EEXIST` = already landed = done), then `rm <tmp>`.
+1. **Allocate the timestamp** using the per-sender UTC microsecond floor and write-ahead procedure in §6.1. Generate a cryptographically random 128-bit suffix.
+2. **Filename**: `<timestamp>_from-<from>_r<32hex>.md`, using the fixed-width timestamp from §6.1 and lowercase hexadecimal suffix.
+3. **Compose**: write and sync UTF-8 Markdown with frontmatter (`from:`, optionally `reply_required: true`) to a unique hidden temp file in the destination inbox. For a reply, set `in_reply_to` to the original delivery’s `to-<to>_from-<from>_<timestamp>_r<32hex>`.
+4. **Deliver**: hard-link the temp file to `inbox/<to>/<name>` without overwriting. On collision, keep the timestamp and retry with a fresh suffix up to the §6.1 bound. After a successful link, remove the temp file and sync the inbox directory.
 5. **No poke.** Delivery is the whole job.
 
 ### C.3 Consuming inbox (act-then-archive)
 1. Rewrite your own `agents/<id>.md` registration with a fresh `last_seen` (§9 — presence is read from this row directly; there is no separate presence file to maintain).
-2. List `inbox/<id>/` oldest-first by filename. Also re-handle any residue in `inbox/<id>/.claimed/` (uncommitted from a prior crash).
+2. Replay residue from `inbox/<id>/.claimed/` first, then list `inbox/<id>/` in per-sender filename order. Report and quarantine unrecognized names from either location (§11.1).
 3. **Claim**: `mv inbox/<id>/<file> inbox/<id>/.claimed/<file>` (same canonical name).
 4. **Act** on the claimed content. Make handlers idempotent (a crash before commit re-delivers).
 5. **Commit**: `mv inbox/<id>/.claimed/<file> ../archive/<consumed-ts>_to-<id>_<file>`.
