@@ -442,7 +442,7 @@ The ambiguity window opens when the first byte of the `send` frame is handed to 
 
 **Ambiguous send vs connection failure and confirming non-delivery:**
 - An unknown outcome (`E_SEND_UNKNOWN`) is a hub send that may have gone out without a final answer; a connection failure before sending is a plain failure.
-- `status` shows message totals and cannot prove that one specific message was not delivered; Confirm the specific message with the recipient before sending again. An empty inbox alone is inconclusive because the message may already be held or archived.
+- `status` shows message totals and cannot prove that one specific message was not delivered. Confirm the specific message with the recipient before sending again. An empty inbox alone is inconclusive because the message may already be held or archived.
 
 ### §13.6 Disconnect after claim
 
