@@ -47,8 +47,8 @@ owner is refused on a fresh readable claim (token-aware); re-checks stay.
 Durability: mail accepted for you stays held until you consume it, through
 restarts of you, the sender and the mailbox, however long you are away.
 Retirement is an explicit operator step: refuses live/uncertain ownership,
-removes enrolment, keeps mail (late hook cannot undo it); deliberate same-
-participant re-enrolment recovers mail. No reserved names/history.         [1]
+removes enrolment, keeps mail (a late runner hook cannot undo it); deliberate
+same-participant re-enrolment recovers mail. No reserved names/history.    [1]
 
 The mailbox knows: delivered (accepted; the ref is the proof), received (a
 take completed), consumed (committed). Not whether a model read a message (a
