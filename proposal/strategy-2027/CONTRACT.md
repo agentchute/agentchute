@@ -15,7 +15,7 @@ this (file permissions, keys, tokens) is the binding's choice.
 
 Message: { ref, from, to, sent_at, in_reply_to?, reply_wanted?, body }
   ref is unique and never overwritten; a message becomes available whole or
-  not at all. Body: UTF-8. Ignore unknown fields.
+  not at all. Body: UTF-8. Ignore unknown optional message metadata.
 The operations are logical; a binding names and spells them its own way.
 1. send(to, body, in_reply_to?, reply_wanted?) -> { ref }
    - Refused: an unknown or retired address; size, authorization and storage
@@ -28,11 +28,11 @@ The operations are logical; a binding names and spells them its own way.
      sending again where you can; a resend may arrive twice.
    - Available messages from one sender come in the order sent. There is no
      global order, and nothing waits for a missing message.
-2. take() -> whole messages
-   - Taking makes complete messages available without consuming them. Mail
-     taken earlier and not yet committed comes again, marked as such.
-   - A failed or interrupted take loses nothing; take again.
-   - Unreadable mail is reported and set aside, never silently dropped.
+2. take() -> whole messages (makes complete mail available without consuming)
+   - Uncommitted taken mail comes again, marked as such; a failed or
+     interrupted take loses nothing; take again.
+   - Unreadable mail is reported and kept recoverable, never silently dropped;
+     the binding may quarantine it or require repair.
 3. done(receipt?) -> { consumed }
    - After handling the messages, commit only mail covered by a completed
      take and valid ownership. An automatic turn end alone is not evidence.
@@ -75,7 +75,7 @@ its open requests unasked. End-to-end use by a chat app is unverified.
 
 - **Addresses and attribution.** The operator sets the id at launch and the lane registers it (`internal/cli/identity.go:47-56`; spec 152). Local pools use cooperative trust under file permissions (spec 70, 573): `send` attributes the registered id the caller names (`internal/cli/send.go:141,155`; `internal/op/send.go:63`). Hub lanes pin one SSH key to one address (spec 575).
 - **send.** The answer carries the ref (`internal/op/send.go:43-49`). An away ordinary address is refused with its last seen (`internal/cli/send.go:459-462`). Unique refs, no overwrite, whole or nothing: unique temporary file, then link (spec 29, 189; `internal/loop/seq.go:154-183`, `333-350`). Per-sender order of available messages (spec 178). After an unknown hub outcome the program is stricter: never resend (spec 416-423).
-- **take.** A claiming check shows whole messages without archiving them; held mail is shown again, marked redelivered (spec 196). Unreadable files are quarantined and reported (spec 196, 332-339).
+- **take.** A claiming check shows whole messages without archiving them; held mail is shown again, marked redelivered (spec 196). Unreadable waiting mail (malformed filename, unparseable frontmatter, oversize, or unreadable) is quarantined to `malformed/` and reported while `check` continues (spec 196, 332-339; if quarantine fails, `check` stops claiming and errors, spec 196). Held mail past the size limit is quarantined the same way, while any other read failure on held mail keeps it held and fails `check` before claiming new messages so the next `check` retries it until repaired (spec 196; `internal/op/claim.go:214-228`).
 - **done.** On guarded lanes `turn-end` commits only the exact held set recorded after a complete receive, for the same serve session (spec 201, 203; `internal/op/ack.go:57-66`); the record stays internal (`internal/loop/receive_completion.go`). On manual and hookless lanes `ack` archives everything held, on the caller's word, as documented (spec 201). An already-archived message is a no-op (spec 201).
 - **look.** `status` shows inbox depth and the held set (`internal/op/status.go:29`, `139-156`).
 - **Ownership.** The serve lease refuses a second live owner, takeover waits for the lease to go stale, and the consume fence stops an obsolete owner (spec 157-158, 164). A session with no runner holds no lease and relies on the obligation (spec 164). Same-session re-checks are allowed while the latch is armed (spec 198, 590).
@@ -86,7 +86,7 @@ its open requests unasked. End-to-end use by a chat app is unverified.
 
 Our program's policy today: a claiming check stops before a message that would push the rendered batch past 12 KiB (`internal/op/claim.go:23`, `267-276`), but always takes the first message, so one large message (up to 4 MiB, `internal/loop/registration.go:19`) is shown whole and a host may cut it. Bodies are framed with a per-call random delimiter (`internal/cli/check.go:290-316`). Known limit: a completed receive does not prove the model saw every byte (spec 203).
 
-**One item kept, as a proposal outside the core:** "A binding should keep one take's output within what its host shows a model without cutting." Today's program already does this (above), so it adds no work. The failure it prevents, which the invariant does not cover: some hosts keep the start and end of a long tool result and drop the middle (codex 0.161 keeps about 40 KB, `internal/op/claim.go:13-18`). A binding with no such limit returns ten messages in one 60 KB take; the host shows messages 1-3 and 8-10; the take completed, so `done` commits all ten; messages 4-7 are consumed unseen and never come again. This is documented host behavior, not observed in this round.
+**One item kept, as a proposal outside the core:** "A binding should keep one take's output within what its host shows a model without cutting." Today's program uses a 12 KiB batch heuristic; one large message and redelivered held mail can exceed it, so the proposal is partly met and asks for no work now. The failure it aims to prevent, which the invariant does not cover: some hosts keep the start and end of a long tool result and drop the middle (an unverified, version-specific estimate taken from a source comment puts codex 0.161 at about 40 KB, `internal/op/claim.go:13-18`, not a limit measured in this round). As an illustrative sequence, a binding with no such limit returns ten messages in one 60 KB take; the host shows messages 1-3 and 8-10; the take completed, so `done` commits all ten; messages 4-7 are consumed unseen and never come again.
 
 ## Changes from REPORT section 5
 
