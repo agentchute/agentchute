@@ -23,7 +23,7 @@ func TestHubRejectsMalformedReceiveCondition(t *testing.T) {
 	for _, invalid := range []string{`null`, `""`, `{}`, `123`, `"bad"`} {
 		t.Run(invalid, func(t *testing.T) {
 			pool, cfg := newHubPool(t)
-			mustWriteSeqInbox(t, cfg.AgentClaimedDir("codex"), "alice", 1, []byte("held"))
+			mustWriteTestInbox(t, cfg.AgentClaimedDir("codex"), "alice", 1, []byte("held"))
 			s := startHubSession(t, pool, "codex", hubSessionTiming{}, nil, nil)
 			if err := s.writer.Write(hubwire.Hello{RequestBase: hubwire.RequestBase{T: "hello", ID: 1}, Proto: hubwire.Protocol, V: 2, MinV: 2, Agent: "codex"}, nil); err != nil {
 				t.Fatal(err)
@@ -380,6 +380,19 @@ func TestHubSessionUnknownTypeSurvives(t *testing.T) {
 }
 
 func TestHubSessionStartupValidationOrderAndHandshakeFailures(t *testing.T) {
+	t.Run("malformed first frame", func(t *testing.T) {
+		pool, _ := newHubPool(t)
+		s := startHubSession(t, pool, "codex", hubSessionTiming{}, nil, nil)
+		if _, err := io.WriteString(s.conn, "{}\n"); err != nil {
+			t.Fatal(err)
+		}
+		raw, err := s.reader.Read()
+		var reply hubwire.Error
+		if err != nil || raw.T != "error" || raw.Decode(&reply) != nil || reply.Code != hubwire.CodeMalformedFrame {
+			t.Fatalf("malformed hello response: %s %+v %v", raw.T, reply, err)
+		}
+	})
+
 	t.Run("pool not found precedes pool id", func(t *testing.T) {
 		missing := filepath.Join(t.TempDir(), "missing")
 		server, client := net.Pipe()
@@ -589,6 +602,19 @@ type failingWriteTransport struct {
 	failAt int
 }
 
+// Model a transport whose read deadline fires before the fallback watchdog.
+// Reject a write immediately so the regression reports the unwanted response.
+type expiredHelloTransport struct {
+	net.Conn
+	t *testing.T
+}
+
+func (c expiredHelloTransport) Read([]byte) (int, error) { return 0, os.ErrDeadlineExceeded }
+func (c expiredHelloTransport) Write([]byte) (int, error) {
+	c.t.Error("hub attempted a response after the hello deadline")
+	return 0, io.ErrClosedPipe
+}
+
 type noDeadlineTransport struct{ net.Conn }
 
 func (t *noDeadlineTransport) SetReadDeadline(time.Time) error  { return os.ErrNoDeadline }
@@ -774,6 +800,20 @@ const hubExitWait = 10 * time.Second
 // the production write bound; the write rows instead block on hello-ok itself,
 // the first frame the hub writes, so no frame has to succeed under a tight bound.
 func TestHubSessionDeadlines(t *testing.T) {
+	t.Run("hello native deadline", func(t *testing.T) {
+		pool, _ := newHubPool(t)
+		s := startHubSession(t, pool, "codex", hubSessionTiming{Hello: time.Minute}, func(c net.Conn) hubSessionTransport {
+			return expiredHelloTransport{Conn: c, t: t}
+		}, nil)
+		select {
+		case err := <-s.done:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(hubExitWait):
+			t.Fatal("session did not end on native hello deadline")
+		}
+	})
 	t.Run("hello", func(t *testing.T) {
 		pool, _ := newHubPool(t)
 		s := startHubSession(t, pool, "codex", hubSessionTiming{Hello: 20 * time.Millisecond}, nil, nil)

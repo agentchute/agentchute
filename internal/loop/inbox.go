@@ -12,15 +12,11 @@ import (
 )
 
 // Message is a parsed inbox or archive message file.
-//
-// Timestamp is populated from the timestamp-format filename when present, or
-// from file mtime for legacy seq messages. It is advisory display/staleness
-// data only; ordering uses the parsed delivery identity.
 type Message struct {
 	Path      string    // absolute path to the file
 	Filename  string    // basename (just the file name, no directory)
 	Sender    string    // sender agent_id parsed from the filename
-	Timestamp time.Time // embedded stamp or legacy mtime; advisory only
+	Timestamp time.Time // embedded delivery timestamp
 }
 
 const (
@@ -39,18 +35,6 @@ var (
 // Mirrors AGENTCHUTE.md §5: "Lowercase, hyphen-separated, no spaces."
 var agentIDPattern = `[a-z0-9][a-z0-9-]*`
 
-// InferSenderFromFilename returns the sender slug captured from either canonical
-// inbox filename grammar.
-func InferSenderFromFilename(filename string) (string, bool) {
-	if from, _, ok := ParseSeqFilename(filename); ok {
-		return from, true
-	}
-	if id, ok := ParseTsFilename(filename); ok {
-		return id.From, true
-	}
-	return "", false
-}
-
 // QuarantineInboxFile moves srcPath into malformedDir per AGENTCHUTE.md §11.1,
 // with a collision-resistant name `<quarantine-ts>_to-<recipient>_<original>`.
 // The destination is created atomically; an existing quarantined file with
@@ -64,6 +48,9 @@ func QuarantineInboxFile(srcPath, malformedDir, recipient string, now time.Time)
 	}
 	base := filepath.Base(srcPath)
 	quarantineTS := now.UTC().Format("2006-01-02T15-04-05Z")
+	if filepath.Base(filepath.Dir(srcPath)) == ".claimed" {
+		quarantineTS += "_held"
+	}
 	destName := fmt.Sprintf("%s_to-%s_%s", quarantineTS, recipient, base)
 	destPath := filepath.Join(malformedDir, destName)
 	// Both errors name the source (and the link error the destination), whose
@@ -83,11 +70,7 @@ func QuarantineInboxFile(srcPath, malformedDir, recipient string, now time.Time)
 	return destPath, nil
 }
 
-// ListInboxMessages returns inbox messages for a recipient, sorted by sender,
-// then legacy-before-timestamp grammar, then each grammar's own key. It skips
-// temp files (.tmp_ prefix), dotfiles (e.g., .DS_Store), and names that parse
-// as neither supported grammar. A missing or empty inbox returns an empty slice.
-//
+// ListInboxMessages returns canonical messages sorted by sender and filename.
 // Use ListInboxMessagesWithSkipped when callers need to surface filenames that
 // look like message attempts but failed parsing (e.g., to warn an operator
 // about a peer that's hand-writing files with malformed names).
@@ -132,7 +115,7 @@ func ListInboxMessagesWithSkipped(inboxDir string) ([]Message, []string, error) 
 	var msgs []Message
 	var skipped []string
 	for _, entry := range entries {
-		regular, modTime, err := isRegularDirEntry(entry)
+		regular, err := isRegularDirEntry(entry)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -140,16 +123,10 @@ func ListInboxMessagesWithSkipped(inboxDir string) ([]Message, []string, error) 
 			continue
 		}
 		name := entry.Name()
-		if strings.HasPrefix(name, tempFilePrefix) {
-			continue
-		}
 		if strings.HasPrefix(name, ".") {
 			continue
 		}
-		// A file whose name parses as either canonical grammar is a real message;
-		// only a genuinely-unrecognized name is `skipped` (and thus subject to
-		// §11 quarantine).
-		msg, ok := parseAnyInboxName(name, modTime)
+		id, ok := ParseTsFilename(name)
 		if !ok {
 			skipped = append(skipped, name)
 			continue
@@ -158,9 +135,8 @@ func ListInboxMessagesWithSkipped(inboxDir string) ([]Message, []string, error) 
 		if err != nil {
 			return nil, nil, err
 		}
-		msg.Path = abs
-		msg.Filename = name
-		msgs = append(msgs, msg)
+		stamp, _ := ParseStamp(id.Stamp)
+		msgs = append(msgs, Message{Path: abs, Filename: name, Sender: id.From, Timestamp: stamp})
 	}
 
 	sortInboxMessages(msgs)
@@ -168,72 +144,27 @@ func ListInboxMessagesWithSkipped(inboxDir string) ([]Message, []string, error) 
 	return msgs, skipped, nil
 }
 
-// sortInboxMessages preserves per-sender FIFO through the one-way migration:
-// all legacy messages from a sender precede timestamp-format messages, and each
-// grammar is ordered by its own monotonic key. Cross-sender order is advisory.
 func sortInboxMessages(msgs []Message) {
 	sort.Slice(msgs, func(i, j int) bool {
 		a, b := msgs[i], msgs[j]
 		if a.Sender != b.Sender {
 			return a.Sender < b.Sender
 		}
-
-		_, aSeq, aOld := ParseSeqFilename(a.Filename)
-		_, bSeq, bOld := ParseSeqFilename(b.Filename)
-		if aOld != bOld {
-			return aOld
-		}
-		if aOld {
-			if aSeq != bSeq {
-				return aSeq < bSeq
-			}
-			return a.Filename < b.Filename
-		}
-
-		aTs, aNew := ParseTsFilename(a.Filename)
-		bTs, bNew := ParseTsFilename(b.Filename)
-		if aNew && bNew {
-			if aTs.Stamp != bTs.Stamp {
-				return aTs.Stamp < bTs.Stamp
-			}
-			if aTs.Suffix != bTs.Suffix {
-				return aTs.Suffix < bTs.Suffix
-			}
-		}
 		return a.Filename < b.Filename
 	})
 }
 
-// isRegularDirEntry reports whether entry is a plain regular file (not a
-// symlink/dir/socket) and returns its mtime in the SAME Info() stat — so the
-// lister can populate a Message's advisory Timestamp without a second filesystem
-// stat. The returned time is the zero value when the entry is not a regular file
-// (callers ignore it in that case).
-func isRegularDirEntry(entry os.DirEntry) (bool, time.Time, error) {
+func isRegularDirEntry(entry os.DirEntry) (bool, error) {
 	info, err := entry.Info()
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
-			return false, time.Time{}, nil
+			return false, nil
 		}
 		// The error names the entry, which any peer can choose.
-		return false, time.Time{}, OneLineError(err)
+		return false, OneLineError(err)
 	}
 	mode := info.Mode()
-	return mode&os.ModeSymlink == 0 && mode.IsRegular(), info.ModTime(), nil
-}
-
-// parseAnyInboxName is the shared dual-read gate for inbox and claimed listers.
-// Legacy seq names use mtime as the advisory timestamp; timestamp-format names
-// use their embedded timestamp.
-func parseAnyInboxName(name string, modTime time.Time) (Message, bool) {
-	if from, _, ok := ParseSeqFilename(name); ok {
-		return Message{Sender: from, Timestamp: modTime}, true
-	}
-	if id, ok := ParseTsFilename(name); ok {
-		stamp, _ := ParseStamp(id.Stamp)
-		return Message{Sender: id.From, Timestamp: stamp}, true
-	}
-	return Message{}, false
+	return mode.IsRegular(), nil
 }
 
 // ArchiveMessage moves a consumed message to archiveDir using the spec'd
@@ -317,7 +248,7 @@ func ArchiveMessage(msg Message, archiveDir, recipient string, consumedAt time.T
 // out of the inbox into claimedDir under its CANONICAL name (no archive
 // timestamp), so the displayed-but-not-yet-committed message survives a crash
 // between `check` (claim) and `ack` (commit) — at-least-once for the agent's
-// WORK. It mirrors WriteSeqMessage/ArchiveMessage's link-no-clobber + remove
+// WORK. It mirrors ArchiveMessage's link-no-clobber + remove
 // discipline. Returns the claimed-copy path.
 //
 // IDEMPOTENT / DEDUP (modeled on ArchiveMessage's EEXIST/SameFile path): the
@@ -383,49 +314,26 @@ func ClaimMessage(msg Message, claimedDir string) (string, error) {
 	return dest, nil
 }
 
-// ListClaimedMessages returns the uncommitted residue in claimedDir — messages
-// CLAIMED by a prior `check` but not yet COMMITTED by `ack` (e.g. the agent
-// crashed, or hasn't run ack). It reuses parseAnyInboxName and the same
-// identity-aware sort as the inbox lister. A missing claimedDir is not an error
-// (no residue → empty slice). Unrecognized residue is skipped silently.
+// ListClaimedMessagesWithSkipped returns malformed paths relative to the inbox
+// so a check can quarantine held and unread files in the same fenced pass.
+func ListClaimedMessagesWithSkipped(claimedDir string) ([]Message, []string, error) {
+	messages, skipped, err := ListInboxMessagesWithSkipped(claimedDir)
+	if errors.Is(err, ErrInboxMissing) {
+		return nil, nil, nil
+	}
+	for i, name := range skipped {
+		skipped[i] = filepath.Join(".claimed", name)
+	}
+	return messages, skipped, err
+}
+
+// ListClaimedMessages requires a complete set, as used by ack and receive completion.
 func ListClaimedMessages(claimedDir string) ([]Message, error) {
-	entries, err := readInboxDir(claimedDir)
-	if err != nil {
-		if errors.Is(err, os.ErrNotExist) {
-			return nil, nil
-		}
-		return nil, err
+	messages, skipped, err := ListClaimedMessagesWithSkipped(claimedDir)
+	if err == nil && len(skipped) > 0 {
+		return nil, fmt.Errorf("malformed held mail %s; run check to quarantine", OneLine(skipped[0], MaxPeerNameRunes))
 	}
-	var msgs []Message
-	for _, entry := range entries {
-		regular, modTime, err := isRegularDirEntry(entry)
-		if err != nil {
-			return nil, err
-		}
-		if !regular {
-			continue
-		}
-		name := entry.Name()
-		if strings.HasPrefix(name, tempFilePrefix) {
-			continue
-		}
-		if strings.HasPrefix(name, ".") {
-			continue
-		}
-		msg, ok := parseAnyInboxName(name, modTime)
-		if !ok {
-			continue
-		}
-		abs, err := filepath.Abs(filepath.Join(claimedDir, name))
-		if err != nil {
-			return nil, err
-		}
-		msg.Path = abs
-		msg.Filename = name
-		msgs = append(msgs, msg)
-	}
-	sortInboxMessages(msgs)
-	return msgs, nil
+	return messages, err
 }
 
 func archiveAlreadyComplete(src, dest string) (ok, removeSource bool, err error) {

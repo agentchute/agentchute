@@ -188,8 +188,8 @@ func cmdBoot(args []string) error {
 		if listErr != nil {
 			return fmt.Errorf("list inbox: %w", listErr)
 		}
-		malformedCount = len(skipped)
-		held = loop.HeldCount(cfg, agentID)
+		held, malformedCount = loop.HeldCounts(cfg, agentID)
+		malformedCount += len(skipped)
 		for _, msg := range msgs {
 			if haveCutoff && msg.Timestamp.Before(cutoff) {
 				inheritedMail = true

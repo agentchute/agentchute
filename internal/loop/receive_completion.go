@@ -97,14 +97,14 @@ func ReadReceiveCompletion(cfg *Config, id, session string) (ReceiveSet, error) 
 	return record.ReceiveSet, nil
 }
 
-// HeldCount returns nil when the held directory could not be inspected.
-func HeldCount(cfg *Config, id string) *int {
-	messages, err := ListClaimedMessages(cfg.AgentClaimedDir(id))
+// HeldCounts returns recognized and malformed counts, or nil for an unreadable directory.
+func HeldCounts(cfg *Config, id string) (*int, int) {
+	messages, skipped, err := ListClaimedMessagesWithSkipped(cfg.AgentClaimedDir(id))
 	if err != nil {
-		return nil
+		return nil, 0
 	}
 	count := len(messages)
-	return &count
+	return &count, len(skipped)
 }
 
 // CheckHeldReadable inspects the same regular-file and size constraints as

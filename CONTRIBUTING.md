@@ -2,7 +2,7 @@
 
 Thanks for considering it. Three things up-front:
 
-1. **The spec is the source of truth.** [`AGENTCHUTE.md`](AGENTCHUTE.md) defines the wire format, file conventions, and behavior. If a PR changes any of that, propose the spec change first (open an issue or draft PR for the spec only). Don't sneak protocol changes into a code PR.
+1. **The spec is the source of truth.** [`AGENTCHUTE.md`](AGENTCHUTE.md) defines the protocol. The [reference](docs/REFERENCE.md) gives the wire format and file conventions. If a PR changes any of that, propose the spec change first (open an issue or draft PR for the spec only). Don't sneak protocol changes into a code PR.
 
 2. **The binary is intentionally small.** agentchute's pitch is "a few markdown files and a pull-only inbox." If a PR adds a dependency, a config file, a new subcommand category, or a feature that requires explanation, the bar is high. We'd rather ship less.
 
@@ -13,9 +13,7 @@ Thanks for considering it. Three things up-front:
    ```
 
    That runs gofmt, `go vet`, `go test`, **`go test -race`**, the conformance module, and
-   `go build` — the same set CI runs. `-race` matters: `ci.yaml` and `release.yaml` both run
-   it, so a ritual without it is weaker than the gate judging your PR, and a race that only
-   `-race` catches can fail the release job after a tag is pushed.
+   `go build` — the same set CI runs.
 
    If the PR touches `install.sh` or release infrastructure, also run `sh tests/install_test.sh`.
 
@@ -30,7 +28,7 @@ go build ./...
 
 Requires Go 1.21+. Tests are hermetic — they run against temp loop directories and stubbed wrappers; no external daemon is required.
 
-No new third-party dependencies beyond the existing PTY runner dependency (`github.com/creack/pty`) without a strong reason.
+No new third-party dependencies beyond the existing two (`github.com/creack/pty`, `golang.org/x/sys`) without a strong reason.
 
 ## Coding style
 
@@ -42,10 +40,10 @@ No new third-party dependencies beyond the existing PTY runner dependency (`gith
 
 ## What's in scope
 
-- Bug fixes (frontmatter parsing edge cases, race conditions in archive moves, runner/poller edge cases).
+- Bug fixes (frontmatter parsing edge cases, race conditions in archive moves, runner edge cases).
 - Additional integration tests.
 - Better error messages.
-- Documentation improvements (especially in `AGENTCHUTE.md` worked examples).
+- Documentation improvements (especially in the [by-hand walkthrough](docs/REFERENCE.md#appendix-c-hand-protocol-walkthrough)).
 - Spec clarifications when the current text is ambiguous.
 - Filesystem portability fixes (Linux distros, macOS edge cases).
 
@@ -53,13 +51,13 @@ No new third-party dependencies beyond the existing PTY runner dependency (`gith
 
 Outside the reference CLI:
 
-- Non-filesystem inbox transports. Alternate transports (queues, HTTP, object stores) are protocol-compatible per EXTENSIONS.md but don't ship in the reference CLI. Within one pool, participants must share one filesystem — single-host is the CI-tested, supported configuration. Cross-machine over a shared network mount is real (some pools use it, including this project's own at points in its history): specific paths — the serve lease's cross-host reclaim rule, `setup --wipe-state`'s foreign-claim refusal — are fail-closed for that case, but nothing broader about cross-host operation is independently verified (see `AGENTCHUTE.md` §2 for the precise boundary; don't generalize "these two paths fail closed" into "cross-host is safe"). Cross-filesystem inside one pool is out of scope regardless.
-- Wildcard inboxes / broadcast / self-claim mechanisms (deliberately excluded — see `AGENTCHUTE.md` §7 / §12).
+- Non-filesystem inbox transports. Alternate transports (queues, HTTP, object stores) are protocol-compatible per EXTENSIONS.md but don't ship in the reference CLI. The reference CLI keeps each pool on one filesystem. CI tests both local participants and remote participants connected to the pool host over SSH. Cross-machine over a shared network mount is real (some pools use it, including this project's own at points in its history): specific paths — the serve lease's cross-host reclaim rule, `setup --wipe-state`'s foreign-claim refusal — are fail-closed for that case, but nothing broader about cross-host operation is independently verified (see the [tested configurations](docs/REFERENCE.md#2-tested-targets-and-assumptions); don't generalize "these two paths fail closed" into "cross-host is safe"). Cross-filesystem inside one pool is out of scope regardless.
+- Wildcard inboxes / broadcast / self-claim mechanisms (see [direct addressing](docs/REFERENCE.md#71-direct-addressing-only) and the [protocol limits](AGENTCHUTE.md#10-not-promised)).
 - Capability-based routing (also deliberately excluded).
 - Built-in role/election machinery.
 - Configuration files (env vars + flags are enough).
 - Additional message formats (just markdown + frontmatter).
-- Native Windows support (WSL is fine).
+- Native Windows builds. For a native Windows target, build constraints exclude the root command from `go build .`. `go build ./...` also encounters internal packages that require Unix implementations. WSL uses the Linux build.
 
 If you want any of those, fork it. We'd rather agentchute stay small.
 
@@ -98,7 +96,7 @@ To guarantee pool stability and coordinate independent implementations, we maint
 - **Enrollment marker contract**: Any change to marked-block content in wrappers or templates requires bumping the `enrollmentVersion`, re-stamping via `init`, and verifying via `TestTemplatesMatchRepoWrappers`.
 
 ### Deferred-Cleanup Ledger
-To keep the spec clean, we track deprecated features and slated removals in a virtual deferred-cleanup ledger. If a slated item's cleanup gate remains unmet release after release, we escalate rather than silently re-defer. Once a deprecated feature, command, or compatibility field is fully removed from the codebase, the completion is archived in Appendix D of the spec.
+To keep the spec clean, we track deprecated features and slated removals in a virtual deferred-cleanup ledger. If a slated item's cleanup gate remains unmet release after release, we escalate rather than silently re-defer. Once a deprecated feature, command, or compatibility field is fully removed from the codebase, record the completion in the [changelog](CHANGELOG.md).
 
 ### Launch & website copy
 Launch and website copy follows the same rule as the spec: honest numbers (pinned to a reproducible measurement and re-swept at tag time), named rejections, falsifiers on the record. Command sequences in copy must be executed-true, not plausible. The restraint is the differentiator — don't edit it up into marketing register.
@@ -112,7 +110,7 @@ Open a GitHub issue with:
 - Minimal reproduction (the registration files and command sequence that surface the bug).
 - Expected vs actual behavior.
 
-If you can include the contents of `<vendor>/loop/agents/<id>.md` and the inbox file involved, even better.
+If you can include the contents of `.agentchute/loop/agents/<id>.md` and the inbox file involved, even better.
 
 ## Code of conduct
 

@@ -58,7 +58,7 @@ import (
 
 // guardDenyReason is the fixed decision text emitted on every deny,
 // regardless of which deny-list entry matched.
-const guardDenyReason = "This command is blocked to protect claimed mail (agentchute §15 guard). To reply now, write the message to a file, then run `agentchute send --to <peer> --reply-to <ref> --body-file <path>` as one separate command."
+const guardDenyReason = "This command is blocked to protect claimed mail (AgentChute reference §15 Security Considerations). To reply now, write the message to a file, then run `agentchute send --to <peer> --reply-to <ref> --body-file <path>` as one separate command."
 
 // guardPipelineDenySubstrings are matched case-insensitively against the
 // tool's command text (tool_name + tool_input's string fields, joined).
@@ -559,7 +559,7 @@ func guardPathWithin(path, dir string) bool {
 
 // codexThreadCwdReasonFmt is the deny text for a bus command from a codex
 // thread outside the control repo.
-const codexThreadCwdReasonFmt = "this codex thread runs in %s, inside codex's home or outside the control repo %s, so agentchute send/check/ack/turn-end/clean/setup/update are refused from it: codex runs hidden threads (memory consolidation, in ~/.codex/memories) with this lane's identity. A lane's own threads run where serve launched it; if this is one, relaunch the lane from inside the control repo (agentchute §15 guard)"
+const codexThreadCwdReasonFmt = "this codex thread runs in %s, inside codex's home or outside the control repo %s, so agentchute send/check/ack/turn-end/clean/setup/update are refused from it: codex runs hidden threads (memory consolidation, in ~/.codex/memories) with this lane's identity. A lane's own threads run where serve launched it; if this is one, relaunch the lane from inside the control repo (AgentChute reference §15 Security Considerations)"
 
 // evaluateCodexThreadCwd refuses agentchute bus commands from a codex thread
 // whose working directory (the hook input's `cwd`) is outside the lane's
@@ -1173,7 +1173,7 @@ Usage: agentchute guard --pre-tool-use [flags]
 PreToolUse-family hook entry (v2.5 plan A7): denies a short, best-effort
 SUBSET of tool invocations — the causal path between claiming mail and
 committing it — while this session holds claimed-but-unacked mail. NOT a
-general scope-expansion guard (see AGENTCHUTE.md §15). Defense-in-depth only
+general scope-expansion guard (see AgentChute reference §15 Security Considerations). Defense-in-depth only
 (best-effort substring matching, not a hard security boundary) — allows
 everything when the guard is not armed for this process (no serve session,
 or the wrapper's hooks cannot clear the latch).

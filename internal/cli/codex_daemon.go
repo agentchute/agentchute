@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -192,9 +191,6 @@ type codexDaemonProcess struct {
 var listCodexDaemons = scanCodexDaemons
 
 func scanCodexDaemons() ([]codexDaemonProcess, error) {
-	if runtime.GOOS == "windows" {
-		return nil, nil
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), codexHelpProbeTimeout)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "ps", "-axo", "pid=,ppid=,command=").Output()

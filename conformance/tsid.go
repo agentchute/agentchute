@@ -17,9 +17,6 @@ import (
 //
 //   - stampRE/filenameRE mirror C2/C3 (the wire timestamp format and the
 //     canonical filename grammar).
-//   - legacySeqRE mirrors the OLD (to,from,seq) filename grammar this
-//     replaces — kept here ONLY so DR1 can prove a lister recognizes BOTH
-//     grammars during the migration window (dual-read).
 //   - TsSender models C7's monotonic per-sender floor + C8's mint-then-
 //     deliver lock ordering, replacing SeqSender.
 
@@ -28,7 +25,6 @@ const agentIDPattern = `[a-z0-9][a-z0-9-]*`
 var (
 	stampRE     = regexp.MustCompile(`^\d{8}T\d{12}Z$`)
 	filenameRE  = regexp.MustCompile(`^(\d{8}T\d{12}Z)_from-(` + agentIDPattern + `)_r([0-9a-f]{32})\.md$`)
-	legacySeqRE = regexp.MustCompile(`^from-(` + agentIDPattern + `)_seq-(\d{20})\.md$`)
 	stampLayout = "20060102T150405"
 )
 
@@ -71,21 +67,6 @@ func parseTsFilename(name string) (from, stamp, suffix string, ok bool) {
 		return "", "", "", false
 	}
 	return m[2], m[1], m[3], true
-}
-
-// classifyInboxName is DR1's dual-read classifier: a name is either the OLD
-// (to,from,seq) grammar, the NEW (v2.5 plan B7) timestamp grammar, or garbage
-// — mirroring the reference implementation's single choke point
-// (parseAnyInboxName in internal/loop/inbox.go), reimplemented independently
-// here per this package's "prove the spec, not the code" posture.
-func classifyInboxName(name string) (kind, from string) {
-	if m := legacySeqRE.FindStringSubmatch(name); m != nil {
-		return "old", m[1]
-	}
-	if from, _, _, ok := parseTsFilename(name); ok {
-		return "new", from
-	}
-	return "garbage", ""
 }
 
 // rand128hex returns a 32-lowercase-hex-char (128-bit) crypto/rand suffix (C4).

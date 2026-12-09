@@ -28,7 +28,7 @@ Advanced / internal (mostly hook- or setup-driven; run 'agentchute <cmd> --help'
   boot · register · gate · pending · self-check · turn-end · guard · hooks · shims · prepare-pool · identity · update
 
 Run 'agentchute <command> --help' for command-specific flags.
-See AGENTCHUTE.md for the full spec.
+See AGENTCHUTE.md for the protocol and its link to the AgentChute reference.
 `
 
 // version is the binary version. Root main.go injects the ldflag-set value via

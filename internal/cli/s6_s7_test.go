@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -133,9 +132,6 @@ func TestNestedLaneLaunchIsDecidedByTheParent(t *testing.T) {
 // its environment. With this test as the runner (the child's parent) the
 // identity is kept; with another runner pid it is gone.
 func TestWrapperLaunchedInsideALaneDropsTheLaneIdentity(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("exec replacement and shell-script fakes")
-	}
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
@@ -233,9 +229,6 @@ func TestServeTypedInsideALaneDoesNotActAsTheLane(t *testing.T) {
 // launches its wrapper under its OWN id (the wrapper's canonical id here),
 // never the parent lane's.
 func TestServeTypedInsideALaneLaunchesUnderItsOwnID(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell-script fake wrapper")
-	}
 	restore := laneParentPID
 	t.Cleanup(func() { laneParentPID = restore })
 	laneParentPID = func() int { return 999 }
@@ -274,9 +267,6 @@ func TestServeTypedInsideALaneLaunchesUnderItsOwnID(t *testing.T) {
 // local lane: missing trust launches unguarded with the warning; full trust
 // arms the guard.
 func TestRemoteCodexLaneFollowsLocalHookTrust(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell-script fake wrapper")
-	}
 	for _, row := range []struct {
 		name      string
 		trusted   bool

@@ -83,7 +83,7 @@ func TestCleanOwedAppliesPrunesOnlyExpired(t *testing.T) {
 		}
 		seedExpiredOwed(t, cfg, "claude-code", "codex", 1)
 		now := time.Now().UTC()
-		outstandingKey := loop.MsgID{To: "gemini-cli", From: "claude-code", Seq: 2}
+		outstandingKey := fixtureMessageID("gemini-cli", "claude-code", 2)
 		if err := loop.RecordOwed(cfg, "claude-code", outstandingKey, now.Add(30*time.Minute), now); err != nil {
 			t.Fatal(err)
 		}
@@ -156,7 +156,7 @@ func TestCleanMailboxRefusesOnLiveRegistration(t *testing.T) {
 			t.Fatal(err)
 		}
 		inbox := cfg.AgentInboxDir("abandoned")
-		mustWriteSeqInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
+		mustWriteTestInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
 		reg := &loop.Registration{
 			AgentID:     "abandoned",
 			Vendor:      "test",
@@ -188,7 +188,7 @@ func TestCleanMailboxRefusesOnFreshServeClaim(t *testing.T) {
 			t.Fatal(err)
 		}
 		inbox := cfg.AgentInboxDir("abandoned")
-		mustWriteSeqInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
+		mustWriteTestInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
 		// No registration row, but a FRESH serve lease.
 		lease, err := loop.AcquireServeLease(cfg, "abandoned")
 		if err != nil {
@@ -228,7 +228,7 @@ func TestCleanMailboxApplyRefusesOnLiveRegistration(t *testing.T) {
 			t.Fatal(err)
 		}
 		inbox := cfg.AgentInboxDir("abandoned")
-		mustWriteSeqInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
+		mustWriteTestInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
 
 		afterCleanMailboxFirstCheckHook = func() {
 			reg := &loop.Registration{
@@ -267,7 +267,7 @@ func TestCleanMailboxApplyRefusesOnFreshServeClaim(t *testing.T) {
 			t.Fatal(err)
 		}
 		inbox := cfg.AgentInboxDir("abandoned")
-		mustWriteSeqInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
+		mustWriteTestInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
 
 		var lease *loop.ServeLease
 		afterCleanMailboxFirstCheckHook = func() {
@@ -307,7 +307,7 @@ func TestCleanMailboxAllowsOnStaleServeClaim(t *testing.T) {
 			t.Fatal(err)
 		}
 		inbox := cfg.AgentInboxDir("abandoned")
-		mustWriteSeqInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
+		mustWriteTestInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
 		lease, err := loop.AcquireServeLease(cfg, "abandoned")
 		if err != nil {
 			t.Fatal(err)
@@ -332,7 +332,7 @@ func TestCleanMailboxPlanDoesNotMutate(t *testing.T) {
 			t.Fatal(err)
 		}
 		inbox := cfg.AgentInboxDir("abandoned")
-		mustWriteSeqInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
+		mustWriteTestInbox(t, inbox, "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
 
 		out, err := captureStdout(t, func() error {
 			return cmdClean([]string{"--mailbox", "abandoned"})
@@ -360,12 +360,12 @@ func TestCleanMailboxAppliesRemovesOnlyTargetInboxTree(t *testing.T) {
 			t.Fatal(err)
 		}
 		targetInbox := cfg.AgentInboxDir("abandoned")
-		mustWriteSeqInbox(t, targetInbox, "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
+		mustWriteTestInbox(t, targetInbox, "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
 		claimedFile := filepath.Join(cfg.AgentClaimedDir("abandoned"), "from-peer_seq-00000000000000000002.md")
 		mustWrite(t, claimedFile, []byte("---\nfrom: peer\n---\n\nclaimed\n"))
 
 		otherInbox := cfg.AgentInboxDir("still-here")
-		mustWriteSeqInbox(t, otherInbox, "peer", 3, []byte("---\nfrom: peer\n---\n\nhi\n"))
+		mustWriteTestInbox(t, otherInbox, "peer", 3, []byte("---\nfrom: peer\n---\n\nhi\n"))
 		seedExpiredOwed(t, cfg, "still-here", "codex", 9)
 
 		if err := cmdClean([]string{"--mailbox", "abandoned", "--yes"}); err != nil {
@@ -411,7 +411,7 @@ func TestCleanJSONShape(t *testing.T) {
 			t.Fatalf("owed JSON shape = %+v, want agent=claude-code, 1 pruned, applied=false", owedResult)
 		}
 
-		mustWriteSeqInbox(t, cfg.AgentInboxDir("abandoned"), "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
+		mustWriteTestInbox(t, cfg.AgentInboxDir("abandoned"), "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
 		out, err = captureStdout(t, func() error {
 			return cmdClean([]string{"--mailbox", "abandoned", "--json"})
 		})
@@ -483,7 +483,7 @@ func TestCleanMailboxApplyTakesTargetLock(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		mustWriteSeqInbox(t, cfg.AgentInboxDir("abandoned"), "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
+		mustWriteTestInbox(t, cfg.AgentInboxDir("abandoned"), "peer", 1, []byte("---\nfrom: peer\n---\n\nhi\n"))
 
 		if err := cmdClean([]string{"--mailbox", "abandoned", "--yes"}); err != nil {
 			t.Fatalf("clean --mailbox --yes err = %v", err)
@@ -515,7 +515,7 @@ func TestCleanOwedRequiresExplicitIdentity(t *testing.T) {
 func seedExpiredOwed(t *testing.T, cfg *loop.Config, asker, recipient string, seq uint64) {
 	t.Helper()
 	now := time.Now().UTC()
-	key := loop.MsgID{To: recipient, From: asker, Seq: seq}
+	key := fixtureMessageID(recipient, asker, seq)
 	if err := loop.RecordOwed(cfg, asker, key, now.Add(-time.Hour), now.Add(-2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}

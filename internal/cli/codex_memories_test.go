@@ -889,9 +889,6 @@ func codexOnPath(t *testing.T) doctorOptions {
 // relative or absolute, it is not trusted — and asks the codex serve would
 // launch from doctor's own PATH instead.
 func TestDoctorCodexMemoriesNeverRunsTheObservedArgv0(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("shell-script fakes")
-	}
 	for _, observed := range []string{"absolute", "relative"} {
 		t.Run(observed, func(t *testing.T) {
 			_, cfg := setupConsumeFixture(t)

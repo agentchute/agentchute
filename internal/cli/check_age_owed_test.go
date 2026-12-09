@@ -101,7 +101,7 @@ func TestHumanAge(t *testing.T) {
 // under 24h old prints no banner.
 func TestCheckNoBannerOnFreshMail(t *testing.T) {
 	root, cfg := setupConsumeFixture(t)
-	mustWriteSeqInbox(t, cfg.AgentInboxDir("alice"), "bob", 1, []byte("---\nfrom: bob\n---\n\nhi\n"))
+	mustWriteTestInbox(t, cfg.AgentInboxDir("alice"), "bob", 1, []byte("---\nfrom: bob\n---\n\nhi\n"))
 
 	var out string
 	withCwd(t, root, func() {
@@ -201,7 +201,7 @@ func TestCheckBannerOnNoArchivePath(t *testing.T) {
 func TestCheckOffersStaleOwedPrune(t *testing.T) {
 	root, cfg := setupConsumeFixture(t)
 	now := time.Now().UTC()
-	key := loop.MsgID{To: "bob", From: "alice", Seq: 1}
+	key := fixtureMessageID("bob", "alice", 1)
 	if err := loop.RecordOwed(cfg, "alice", key, now.Add(-time.Hour), now.Add(-2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
@@ -244,13 +244,13 @@ func TestCheckOffersStaleOwedPrune(t *testing.T) {
 func TestCheckPruneOfferReflectsSameTurnDischarge(t *testing.T) {
 	root, cfg := setupConsumeFixture(t)
 	now := time.Now().UTC()
-	key := loop.MsgID{To: "bob", From: "alice", Seq: 1}
+	key := fixtureMessageID("bob", "alice", 1)
 	if err := loop.RecordOwed(cfg, "alice", key, now.Add(-time.Hour), now.Add(-2*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	// bob's reply, discharging the obligation, sitting unread in alice's
 	// inbox — this SAME cmdCheck call will claim and process it.
-	mustWriteSeqInbox(t, cfg.AgentInboxDir("alice"), "bob", 1,
+	mustWriteTestInbox(t, cfg.AgentInboxDir("alice"), "bob", 1,
 		[]byte(fmt.Sprintf("---\nfrom: bob\nin_reply_to: %s\n---\n\nhere is my reply\n", key.RefString())))
 
 	var out string
@@ -279,7 +279,7 @@ func TestCheckPruneOfferReflectsSameTurnDischarge(t *testing.T) {
 func TestCheckDoesNotOfferOutstandingObligation(t *testing.T) {
 	root, cfg := setupConsumeFixture(t)
 	now := time.Now().UTC()
-	key := loop.MsgID{To: "bob", From: "alice", Seq: 1}
+	key := fixtureMessageID("bob", "alice", 1)
 	if err := loop.RecordOwed(cfg, "alice", key, now.Add(30*time.Minute), now); err != nil {
 		t.Fatal(err)
 	}

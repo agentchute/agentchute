@@ -26,7 +26,7 @@ func TestCheckBudgetBytesFlag(t *testing.T) {
 			withCwd(t, root, func() {
 				clearGuardEnv(t)
 				for seq := uint64(1); seq <= 4; seq++ {
-					mustWriteSeqInbox(t, cfg.AgentInboxDir("bob"), "alice", seq, []byte("---\nfrom: alice\n---\n\n"+strings.Repeat("x", 5000)+"\n"))
+					mustWriteTestInbox(t, cfg.AgentInboxDir("bob"), "alice", seq, []byte("---\nfrom: alice\n---\n\n"+strings.Repeat("x", 5000)+"\n"))
 				}
 				out, err := checkAs(t, "bob", row.extra...)
 				if err != nil {

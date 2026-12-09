@@ -63,7 +63,7 @@ e.g. 20260730T182415123456Z_from-codex-agentchute_r9f2c...{32 hex}.md
 ```
 
 - **Timestamp first**, so plain filename sort = chronological order — within an inbox and across the whole bus. (Rev 1 had sender-first, which sorts by sender, not time; codex caught the chronology claim being false.)
-- **Basic format, fixed width, no colons** — colon-bearing timestamps break on Windows filesystems, and Windows is a real target (sonnet).
+- **Basic format, fixed width, no colons** — the proposed encoding avoided colons for compatibility with Windows filesystems (sonnet).
 - **128-bit random suffix** (sonnet/grok: a short suffix plus the existing "already-exists means success" shortcut would silently drop a colliding different message). On a genuine name collision, **retry with a fresh suffix — never treat exists-as-success** under this grammar.
 - **Monotonic floor, honestly stated** (all three reviewers): a sender never issues a timestamp ≤ its previous one. This requires a small durable per-sender last-issued file under the sender's own state directory, updated check-and-set under its lock. Rev 1's "nothing to lock or recover" oversold it: this is tiny *local* state replacing a shared allocator plus fencing tower — much smaller, not zero.
 - **Lock ordering: never hold both** (rev 2.2, codex blocking + sonnet advisory, independently): send mints and durably saves its timestamp under its own floor lock, **releases it**, then acquires the recipient's registration lock for the freshness check plus link, releasing immediately after the link. Nesting the two locks deadlocks two peers sending to each other simultaneously, and self-send instantly. There is no correctness reason to make minting and delivery atomic with each other — send is at-most-once.

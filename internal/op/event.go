@@ -59,7 +59,6 @@ type NoteEvent struct {
 type OwedEvent struct {
 	To         string    `json:"to"`
 	From       string    `json:"from"`
-	Seq        uint64    `json:"seq,omitempty"`
 	Stamp      string    `json:"stamp,omitempty"`
 	Suffix     string    `json:"suffix,omitempty"`
 	By         time.Time `json:"by"`

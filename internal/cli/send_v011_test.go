@@ -211,7 +211,7 @@ func TestSendReplyToWithoutMatchingEntryIsSilent(t *testing.T) {
 	root, _ := setupSendFixture(t)
 	withCwd(t, root, func() {
 		err := cmdSend([]string{"--from", "claude-code", "--to", "codex",
-			"--reply-to", "to-codex_from-claude-code_seq-00000000000000000009",
+			"--reply-to", fixtureMessageID("codex", "claude-code", 9).RefString(),
 			"--body", "b"})
 		if err != nil {
 			t.Errorf("err = %v, want nil (unmatched --reply-to is a benign threading hint)", err)
@@ -242,11 +242,6 @@ func TestSendJSONShape(t *testing.T) {
 	})
 }
 
-// Real-bake follow-up: self-send with --ask is a loop hazard (claude-code
-// owes claude-code a reply). Today the delivery succeeds but stderr must
-// warn so the operator pauses on the unusual shape. Per AGENTCHUTE.md
-// §6.4, replies should default reply_required: false — a warning here
-// reinforces that convention at the CLI surface.
 func TestSendWarnsOnSelfSendWithAsk(t *testing.T) {
 	root, _ := setupSendFixture(t)
 
@@ -283,7 +278,7 @@ func TestSendWarnsOnSelfSendWithAsk(t *testing.T) {
 	<-done
 
 	got := buf.String()
-	if !strings.Contains(got, "self-send") || !strings.Contains(got, "--ask") {
+	if !strings.Contains(got, "self-send") || !strings.Contains(got, "omit --ask when replying") {
 		t.Errorf("stderr missing self-send + --ask warning:\n%s", got)
 	}
 }

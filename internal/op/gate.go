@@ -116,9 +116,11 @@ func evaluateGate(cfg *loop.Config, agentID string, req GateReq, now time.Time) 
 	// read-only and must never deadlock.
 	owedOutstanding, owedExpired := 0, 0
 	owedCorrupt := false
+	retired := 0
 	if owed, oerr := loop.LoadOwedLedger(cfg, agentID); oerr != nil {
 		owedCorrupt = true
 	} else {
+		retired = len(owed.Retired)
 		owedOutstanding = len(owed.OutstandingOwed())
 		owedExpired = len(owed.ExpiredOwed(now))
 	}
@@ -127,8 +129,9 @@ func evaluateGate(cfg *loop.Config, agentID string, req GateReq, now time.Time) 
 	// committed by `ack`. NON-BLOCKING; surfaced so the operator knows work is
 	// mid-flight. A read error is ignored (best-effort, like the owed read).
 	claimedResidue := 0
-	if residue, rerr := loop.ListClaimedMessages(cfg.AgentClaimedDir(agentID)); rerr == nil {
+	if residue, malformedHeld, rerr := loop.ListClaimedMessagesWithSkipped(cfg.AgentClaimedDir(agentID)); rerr == nil {
 		claimedResidue = len(residue)
+		skipped = append(skipped, malformedHeld...)
 	}
 
 	// Registration check (§5.3): every phase blocks on missing registration;
@@ -182,6 +185,9 @@ func evaluateGate(cfg *loop.Config, agentID string, req GateReq, now time.Time) 
 		}
 		status.Warnings = append(status.Warnings, w)
 	}
+	if retired > 0 {
+		status.Warnings = append(status.Warnings, loop.RetiredOwedWarning(retired))
+	}
 	if status.OwedCorrupt {
 		status.Warnings = append(status.Warnings, fmt.Sprintf("owed-reply ledger is corrupt or unreadable; inspect `state/%s/owed.json`", status.Agent))
 	}
@@ -226,14 +232,14 @@ func evaluateGatePhase(phase string, s GateResp, requireConfirm, ackStaleReg boo
 		reasons = append(reasons, fmt.Sprintf("%d unread direct message(s) in inbox", s.UnreadCount))
 	}
 	if s.MalformedCount > 0 {
-		reasons = append(reasons, fmt.Sprintf("%d malformed inbox file(s); run `agentchute check --as %s` to quarantine (§11)", s.MalformedCount, s.Agent))
+		reasons = append(reasons, fmt.Sprintf("%d malformed inbox file(s); run `agentchute check --as %s` to quarantine (AgentChute reference §11.1 Enforcement action)", s.MalformedCount, s.Agent))
 	}
 
 	// §5.3: every phase blocks on missing self-registration. An unenrolled
 	// agent has not declared itself to the pool; it can neither commit,
 	// finish, nor continue.
 	if s.MissingReg {
-		reasons = append(reasons, "not registered (run `agentchute boot --as <id> --vendor <vendor>` first; §5.3)")
+		reasons = append(reasons, "not registered (run `agentchute boot --as <id> --vendor <vendor>` first; see AgentChute reference §5.3 Enforced enrollment)")
 	}
 
 	// commit + release additionally block on age-stale registration unless the

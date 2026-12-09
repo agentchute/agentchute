@@ -72,7 +72,7 @@ func TestWithAgentLock_SerializesConcurrentLedgerAppends(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			key := MsgID{To: "codex", From: agentID, Seq: uint64(i + 1)}
+			key := fixtureMessageID("codex", agentID, uint64(i+1))
 			if err := RecordOwed(cfg, agentID, key, by, now); err != nil {
 				errs <- err
 			}
@@ -91,24 +91,20 @@ func TestWithAgentLock_SerializesConcurrentLedgerAppends(t *testing.T) {
 	if len(ledger.Owed) != n {
 		t.Fatalf("ledger has %d entries, want %d (lost update under concurrency)", len(ledger.Owed), n)
 	}
-	seen := make(map[uint64]bool, n)
+	seen := make(map[TsID]bool, n)
 	for _, e := range ledger.Owed {
-		seen[e.Seq] = true
+		seen[e.Key()] = true
 	}
 	for i := 0; i < n; i++ {
-		if !seen[uint64(i+1)] {
-			t.Fatalf("missing owed entry for seq %d", i+1)
+		if !seen[fixtureMessageID("codex", agentID, uint64(i+1))] {
+			t.Fatalf("missing owed entry for fixture %d", i+1)
 		}
 	}
 }
 
 // TestWithAgentLock_MutualExclusionNoOverlap asserts the lock is real mutual
 // exclusion: across many concurrent holders, no two critical sections ever
-// overlap. This is the correctness property the Windows implementation must
-// satisfy — the prior O_CREATE|O_EXCL + age-based stale-reclaim could be stolen
-// from a live holder whose section ran long, double-holding the lock. The test
-// is portable (runs against whichever build-tagged impl is compiled) and uses
-// short critical sections well under any stale window.
+// overlap, even when one holder outlives its expected critical section.
 func TestWithAgentLock_MutualExclusionNoOverlap(t *testing.T) {
 	cfg := newLockTestConfig(t)
 	const agentID = "claude-code"
@@ -341,7 +337,7 @@ func TestAgentLockBoundIsWhatFiftyContendersHit(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			key := MsgID{To: "codex", From: "claude-code", Seq: uint64(i + 1)}
+			key := fixtureMessageID("codex", "claude-code", uint64(i+1))
 			if err := RecordOwed(cfg, "claude-code", key, by, now); err != nil {
 				errs <- err
 			}

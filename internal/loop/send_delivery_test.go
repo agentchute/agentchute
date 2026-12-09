@@ -400,7 +400,7 @@ func TestDeliverUnderRecipientLockRecipientIsSoleSourceOfTruth(t *testing.T) {
 	// The obligation key a caller would record from the returned identity
 	// names the SAME recipient the file actually landed under — no reply-
 	// tracking black hole is possible (the B3 lesson, one field over).
-	if got := committedID.OwedKey().To; got != "carol" {
-		t.Fatalf("committedID.OwedKey().To = %q, want carol", got)
+	if got := committedID.To; got != "carol" {
+		t.Fatalf("committedID.To = %q, want carol", got)
 	}
 }

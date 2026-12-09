@@ -5,137 +5,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
-	"strconv"
 	"time"
 )
 
-// seq.go — the LEGACY protocol-v2 identity tuple (dual-read only, v2.5 plan
-// B7) plus the recipient-reachability + locked-delivery machinery shared by
-// both grammars.
-//
-// The durable, monotonic, per-(sender,recipient) sequence ALLOCATOR that used
-// to live here is DELETED (v2.5 plan B7): the new write path is
-// timestamp+random-suffix identity (tsid.go) minted under a single per-sender
-// monotonic floor (floor.go), not a per-(from,to) counter tower. What
-// SURVIVES here is read-only: `MsgID` and its parsers, so OLD-format mail
-// already on disk (and OLD-format `in_reply_to` refs already recorded in
-// `.owed` ledgers) keeps parsing forever (B6's dual-read choke point,
-// parseAnyInboxName in inbox.go, already reads both grammars).
-//
-// The committed identity is the full delivery key (to,from,seq) for the OLD
-// grammar — NOT a bare seq and NOT a sender-asserted message_id. The
-// recipient (`to`) is encoded by LOCATION (which inbox directory), so it does
-// NOT appear in the canonical filename; only (from,seq) are spelled there.
-
-// MsgID is the LEGACY committed protocol-v2 delivery key (v2.5 plan B7: reads
-// only — no writer mints these anymore). It remains the shared, load-bearing
-// identity used by dual-read parsing (inbox.go) and by owed.go (obligation
-// key) for any OLD-format mail/reference still on disk.
-//
-//	To   — recipient agent_id (the inbox the message lands in; encoded by
-//	       LOCATION, so NOT part of Filename()).
-//	From — sender agent_id.
-//	Seq  — per-(From,To) durable+monotonic sequence number, starting at 1.
-type MsgID struct {
-	To   string `json:"to"`
-	From string `json:"from"`
-	Seq  uint64 `json:"seq"`
-}
-
-// Filename returns the LEGACY inbox filename for this identity:
-//
-//	from-<from>_seq-<020d>.md
-//
-// Seq is zero-padded to 20 digits (the max decimal width of uint64) so a plain
-// lexicographic sort of a sender's files == per-sender FIFO by seq, with NO
-// clock (O1 exact). `To` is intentionally absent: it is the inbox directory.
-func (m MsgID) Filename() string {
-	return fmt.Sprintf("from-%s_seq-%020d%s", m.From, m.Seq, inboxFilenameSuffix)
-}
-
-// Equal reports whether two identities denote the same committed delivery key.
-func (m MsgID) Equal(other MsgID) bool {
-	return m.To == other.To && m.From == other.From && m.Seq == other.Seq
-}
-
-// RefString returns the canonical, copyable in_reply_to reference for this
-// identity:
-//
-//	to-<to>_from-<from>_seq-<020d>
-//
-// Unlike Filename(), RefString spells ALL THREE components (including `to`)
-// because a reply travels to a DIFFERENT inbox than the original — the location
-// no longer encodes `to`, so it must ride in the ref. The asker records its
-// `.owed` obligation keyed on this exact tuple; the recipient echoes the ref as
-// the reply's in_reply_to; the asker's `check` parses it and discharges the
-// obligation (ClearOwed). Seq is zero-padded to 20 digits to round-trip cleanly
-// through ParseMsgIDRef.
-func (m MsgID) RefString() string {
-	return fmt.Sprintf("to-%s_from-%s_seq-%020d", m.To, m.From, m.Seq)
-}
-
-// msgIDRefRE parses the canonical in_reply_to reference emitted by RefString. It
-// is deliberately strict (both slugs match the agent_id rules; seq is exactly 20
-// digits) so a freeform threading hint never accidentally parses as a delivery
-// key and clears the wrong obligation.
-var msgIDRefRE = regexp.MustCompile(
-	`^to-(` + agentIDPattern + `)_from-(` + agentIDPattern + `)_seq-(\d{20})$`,
-)
-
-// ParseMsgIDRef inverts RefString. It returns the (To,From,Seq) identity and
-// ok=true only when s is a well-formed canonical ref with BOTH slugs passing
-// ValidateAgentID; otherwise ok=false (a non-canonical in_reply_to value — e.g.
-// a legacy RFC3339 message_id — is simply ignored by the owed flip).
-func ParseMsgIDRef(s string) (MsgID, bool) {
-	m := msgIDRefRE.FindStringSubmatch(s)
-	if m == nil {
-		return MsgID{}, false
-	}
-	if err := ValidateAgentID(m[1]); err != nil {
-		return MsgID{}, false
-	}
-	if err := ValidateAgentID(m[2]); err != nil {
-		return MsgID{}, false
-	}
-	seq, err := strconv.ParseUint(m[3], 10, 64)
-	if err != nil {
-		return MsgID{}, false
-	}
-	return MsgID{To: m[1], From: m[2], Seq: seq}, true
-}
-
-// seqFilenameRE parses the canonical filename. It is deliberately strict: seq
-// MUST be exactly 20 digits (the zero-padded form Filename emits), so a
-// malformed or otherwise-unrecognized name never silently parses as a seq
-// message.
-var seqFilenameRE = regexp.MustCompile(
-	`^from-(` + agentIDPattern + `)_seq-(\d{20})\.md$`,
-)
-
-// ParseSeqFilename inverts MsgID.Filename for the LEGACY format only. It
-// returns the (From,Seq) pair — the recipient (`To`) is NOT recoverable from
-// the name (it is the enclosing inbox directory). The captured sender MUST
-// pass ValidateAgentID; otherwise ok=false.
-func ParseSeqFilename(name string) (from string, seq uint64, ok bool) {
-	m := seqFilenameRE.FindStringSubmatch(name)
-	if m == nil {
-		return "", 0, false
-	}
-	if err := ValidateAgentID(m[1]); err != nil {
-		return "", 0, false
-	}
-	n, err := strconv.ParseUint(m[2], 10, 64)
-	if err != nil {
-		return "", 0, false
-	}
-	return m[1], n, true
-}
-
-// syncSeqInboxDir is the final post-link durability barrier. It is a package
+// syncDeliveryDir is the final post-link durability barrier. It is a package
 // variable so tests can prove that a failure after the canonical link exists is
 // reported as committed rather than as a safe-to-retry failure.
-var syncSeqInboxDir = syncDir
+var syncDeliveryDir = syncDir
 
 // maxLinkCollisionRetries bounds link-EEXIST retries with a FRESH suffix (C4).
 // 128-bit suffixes make a real collision unreachable; this only bounds
@@ -176,7 +52,7 @@ func writeTsMessage(inboxDir string, id TsID, content []byte) (committed bool, e
 		}
 		return false, fmt.Errorf("link to %s: %w", finalPath, err)
 	}
-	if err := syncSeqInboxDir(inboxDir); err != nil {
+	if err := syncDeliveryDir(inboxDir); err != nil {
 		return true, err // linked but the post-link durability barrier failed — still committed (A5 partial-success rule).
 	}
 	return true, nil

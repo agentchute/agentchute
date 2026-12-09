@@ -2,6 +2,7 @@ package loop
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -9,16 +10,13 @@ import (
 	"time"
 )
 
-// writeSeqInbox drops a canonical LEGACY (from,seq) message directly into
-// inbox and returns the resulting Message the way the removed
-// WriteInboxMessage did. Test-only fixture (v2.5 plan B7: the production
-// seq writer this used to go through, writeSeqMessage, is deleted along with
-// the allocator — this format is dual-read-only now, so the fixture writes
-// the file directly); seq must be unique per (from) within inbox to avoid a
-// same-name collision.
-func writeSeqInbox(t *testing.T, inbox, from string, seq uint64, content []byte) Message {
+func fixtureMessageID(to, from string, n uint64) TsID {
+	return TsID{To: to, From: from, Stamp: "20260730T182415123456Z", Suffix: fmt.Sprintf("%032x", n)}
+}
+
+func writeTestInbox(t *testing.T, inbox, from string, seq uint64, content []byte) Message {
 	t.Helper()
-	id := MsgID{From: from, Seq: seq}
+	id := fixtureMessageID("", from, seq)
 	path := filepath.Join(inbox, id.Filename())
 	mustWrite(t, path, content)
 	if err := os.Chmod(path, 0o600); err != nil {
@@ -39,11 +37,12 @@ func TestWriteListArchiveMessage(t *testing.T) {
 	if err := os.MkdirAll(inbox, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	msg := writeSeqInbox(t, inbox, "codex", 1, []byte("hello\n"))
-	if _, err := os.Stat(msg.Path); err != nil {
+	id := fixtureMessageID("claude-code", "codex", 1)
+	if _, err := writeTsMessage(inbox, id, []byte("hello\n")); err != nil {
 		t.Fatal(err)
 	}
-	info, err := os.Stat(msg.Path)
+	path := filepath.Join(inbox, id.Filename())
+	info, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,15 +54,15 @@ func TestWriteListArchiveMessage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(msgs) != 1 || msgs[0].Filename != msg.Filename {
-		t.Fatalf("messages = %#v, want one %s", msgs, msg.Filename)
+	if len(msgs) != 1 || msgs[0].Filename != id.Filename() {
+		t.Fatalf("messages = %#v, want one %s", msgs, id.Filename())
 	}
 
 	consumed := time.Date(2026, 5, 9, 16, 33, 0, 0, time.UTC)
 	if _, err := ArchiveMessage(msgs[0], archive, "claude-code", consumed); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := os.Stat(msg.Path); !os.IsNotExist(err) {
+	if _, err := os.Stat(path); !os.IsNotExist(err) {
 		t.Fatalf("source still exists or unexpected stat error: %v", err)
 	}
 
@@ -81,7 +80,7 @@ func TestWriteListArchiveMessage(t *testing.T) {
 	if len(entries) != 1 {
 		t.Fatalf("archive entries = %d, want 1", len(entries))
 	}
-	want := "2026-05-09T16-33-00Z_to-claude-code_" + msg.Filename
+	want := "2026-05-09T16-33-00Z_to-claude-code_" + id.Filename()
 	if entries[0].Name() != want {
 		t.Fatalf("archive filename = %q, want %q", entries[0].Name(), want)
 	}
@@ -96,7 +95,7 @@ func TestArchiveMessageRejectsExistingDestination(t *testing.T) {
 	if err := os.MkdirAll(inbox, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	msg := writeSeqInbox(t, inbox, "codex", 1, []byte("hello\n"))
+	msg := writeTestInbox(t, inbox, "codex", 1, []byte("hello\n"))
 
 	dest := filepath.Join(archive, "2026-05-09T16-33-00Z_to-claude-code_"+msg.Filename)
 	if err := os.MkdirAll(archive, 0o755); err != nil {
@@ -126,7 +125,7 @@ func TestArchiveMessageIdempotentWhenSourceAlreadyArchived(t *testing.T) {
 	if err := os.MkdirAll(inbox, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	msg := writeSeqInbox(t, inbox, "codex", 1, []byte("hello\n"))
+	msg := writeTestInbox(t, inbox, "codex", 1, []byte("hello\n"))
 
 	first, err := ArchiveMessage(msg, archive, "claude-code", consumed)
 	if err != nil {
@@ -163,7 +162,7 @@ func TestArchiveMessageIdempotentWhenDestinationIsSameFile(t *testing.T) {
 	if err := os.MkdirAll(archive, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	msg := writeSeqInbox(t, inbox, "codex", 1, []byte("hello\n"))
+	msg := writeTestInbox(t, inbox, "codex", 1, []byte("hello\n"))
 	dest := ArchiveMessageDest(msg, archive, "claude-code", consumed)
 	if err := os.Link(msg.Path, dest); err != nil {
 		t.Skipf("hardlink setup unavailable: %v", err)
@@ -184,15 +183,18 @@ func TestArchiveMessageIdempotentWhenDestinationIsSameFile(t *testing.T) {
 	}
 }
 
-func TestWriteSeqMessageCleansTempFile(t *testing.T) {
+func TestWriteTsMessageCleansTempFile(t *testing.T) {
 	root := t.TempDir()
 	inbox := filepath.Join(root, "inbox", "claude-code")
 	if err := os.MkdirAll(inbox, 0o755); err != nil {
 		t.Fatal(err)
 	}
 
-	msg := writeSeqInbox(t, inbox, "codex", 1, []byte("hello\n"))
-	if _, err := os.Stat(msg.Path); err != nil {
+	id := fixtureMessageID("claude-code", "codex", 1)
+	if _, err := writeTsMessage(inbox, id, []byte("hello\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(inbox, id.Filename())); err != nil {
 		t.Fatal(err)
 	}
 	entries, err := os.ReadDir(inbox)
@@ -207,7 +209,7 @@ func TestWriteSeqMessageCleansTempFile(t *testing.T) {
 }
 
 // ListInboxMessagesWithSkipped must surface files that look like message
-// attempts but fail seq parsing (hand-written with a bad seq), while keeping
+// attempts but fail filename parsing, while keeping
 // expected noise (.tmp_*, dotfiles, dirs, symlinks) silent.
 func TestListInboxMessagesWithSkippedReportsMalformedNames(t *testing.T) {
 	root := t.TempDir()
@@ -217,10 +219,9 @@ func TestListInboxMessagesWithSkippedReportsMalformedNames(t *testing.T) {
 	}
 
 	// 1. Valid message — should appear in msgs.
-	writeSeqInbox(t, inbox, "codex", 1, []byte("hello\n"))
+	writeTestInbox(t, inbox, "codex", 1, []byte("hello\n"))
 
-	// 2. Malformed: seq-shaped name with a non-numeric seq (a peer hand-writing
-	//    a broken canonical name).
+	// 2. Malformed filename left by a writer.
 	mustWrite(t, filepath.Join(inbox, "from-gemini-cli_seq-notdigits.md"),
 		[]byte("---\nfrom: gemini-cli\n---\n"))
 
@@ -257,67 +258,25 @@ func TestListInboxMessagesWithSkippedReportsMalformedNames(t *testing.T) {
 	}
 }
 
-func TestListInboxMessagesWithSkippedAcceptsOldAndTimestampFormats(t *testing.T) {
-	inbox := t.TempDir()
-	old1 := MsgID{From: "codex", Seq: 1}
-	old2 := MsgID{From: "codex", Seq: 2}
-	writeSeqInbox(t, inbox, old2.From, old2.Seq, []byte("old-2\n"))
-	writeSeqInbox(t, inbox, old1.From, old1.Seq, []byte("old-1\n"))
-	new1 := TsID{
-		From:   "codex",
-		Stamp:  "20260730T182415123455Z",
-		Suffix: testTsSuffix,
+func TestInboxPerSenderOrder(t *testing.T) {
+	dir := t.TempDir()
+	first := fixtureMessageID("", "alice", 1)
+	second := fixtureMessageID("", "alice", 2)
+	third := fixtureMessageID("", "alice", 1)
+	third.Stamp = "20260730T182415123457Z"
+	other := fixtureMessageID("", "bob", 1)
+	other.Stamp = "20260729T182415123456Z"
+	for _, id := range []TsID{other, third, second, first} {
+		mustWrite(t, filepath.Join(dir, id.Filename()), []byte("body"))
 	}
-	new2 := TsID{
-		From:   "codex",
-		Stamp:  "20260730T182415123456Z",
-		Suffix: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+	messages, err := ListInboxMessages(dir)
+	want := []TsID{first, second, third, other}
+	if err != nil || len(messages) != len(want) {
+		t.Fatalf("listing: %v, %v", messages, err)
 	}
-	mustWrite(t, filepath.Join(inbox, new2.Filename()), []byte("new-2\n"))
-	mustWrite(t, filepath.Join(inbox, new1.Filename()), []byte("new-1\n"))
-	mustWrite(t, filepath.Join(inbox, "garbage.md"), []byte("bad\n"))
-
-	msgs, skipped, err := ListInboxMessagesWithSkipped(inbox)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(msgs) != 4 {
-		t.Fatalf("msgs = %#v, want two old and two timestamp messages", msgs)
-	}
-	wantOrder := []string{old1.Filename(), old2.Filename(), new1.Filename(), new2.Filename()}
-	for i, want := range wantOrder {
-		if msgs[i].Filename != want || msgs[i].Sender != "codex" {
-			t.Fatalf("msgs[%d] = %+v, want codex message %s; full order=%#v", i, msgs[i], want, msgs)
-		}
-	}
-	if len(skipped) != 1 || skipped[0] != "garbage.md" {
-		t.Fatalf("skipped = %v, want [garbage.md]", skipped)
-	}
-}
-
-func TestListClaimedMessagesUsesMixedFormatPerSenderOrder(t *testing.T) {
-	claimed := t.TempDir()
-	old1 := MsgID{From: "codex", Seq: 1}
-	old2 := MsgID{From: "codex", Seq: 2}
-	new1 := TsID{From: "codex", Stamp: "20260730T182415123455Z", Suffix: testTsSuffix}
-	new2 := TsID{From: "codex", Stamp: "20260730T182415123456Z", Suffix: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}
-
-	writeSeqInbox(t, claimed, old2.From, old2.Seq, []byte("old-2\n"))
-	writeSeqInbox(t, claimed, old1.From, old1.Seq, []byte("old-1\n"))
-	mustWrite(t, filepath.Join(claimed, new2.Filename()), []byte("new-2\n"))
-	mustWrite(t, filepath.Join(claimed, new1.Filename()), []byte("new-1\n"))
-
-	msgs, err := ListClaimedMessages(claimed)
-	if err != nil {
-		t.Fatal(err)
-	}
-	wantOrder := []string{old1.Filename(), old2.Filename(), new1.Filename(), new2.Filename()}
-	if len(msgs) != len(wantOrder) {
-		t.Fatalf("msgs = %#v, want %d mixed-format messages", msgs, len(wantOrder))
-	}
-	for i, want := range wantOrder {
-		if msgs[i].Filename != want {
-			t.Fatalf("msgs[%d] = %s, want %s; full order=%#v", i, msgs[i].Filename, want, msgs)
+	for i, id := range want {
+		if messages[i].Filename != id.Filename() {
+			t.Errorf("message %d: got %q, want %q", i, messages[i].Filename, id.Filename())
 		}
 	}
 }
@@ -327,8 +286,8 @@ func TestListInboxMessagesWithSkippedIgnoresVanishedEntries(t *testing.T) {
 	t.Cleanup(func() { readInboxDir = oldReadInboxDir })
 
 	inbox := t.TempDir()
-	valid := MsgID{From: "codex", Seq: 1}.Filename()
-	vanished := MsgID{From: "gemini-cli", Seq: 2}.Filename()
+	valid := fixtureMessageID("", "codex", 1).Filename()
+	vanished := fixtureMessageID("", "gemini-cli", 2).Filename()
 	readInboxDir = func(string) ([]os.DirEntry, error) {
 		return []os.DirEntry{
 			fakeDirEntry{name: ".tmp_in-flight", infoErr: &os.PathError{Op: "lstat", Path: ".tmp_in-flight", Err: os.ErrNotExist}},
@@ -392,40 +351,6 @@ func (i fakeFileInfo) ModTime() time.Time { return time.Time{} }
 func (i fakeFileInfo) IsDir() bool        { return i.mode.IsDir() }
 func (i fakeFileInfo) Sys() any           { return nil }
 
-// InferSenderFromFilename recovers the sender from either canonical filename.
-// The legacy nonce-name inference path was removed in v0.9.0, so a legacy
-// `_msg-`-shaped name (tombstone case) is no longer attributed. Its sole
-// production caller (the §11.1 corrective-notify path) was deleted in v2.5
-// plan A6; retained caller-less for B6, which extends it to both filename
-// grammars.
-func TestInferSenderFromFilenameRecoversSeqSender(t *testing.T) {
-	cases := []struct {
-		name       string
-		filename   string
-		wantSender string
-		wantOK     bool
-	}{
-		{"valid seq", MsgID{From: "codex", Seq: 7}.Filename(), "codex", true},
-		{"valid seq, hyphenated sender", MsgID{From: "gemini-cli", Seq: 1}.Filename(), "gemini-cli", true},
-		{"valid timestamp", (TsID{From: "sonnet", Stamp: "20260730T182415123456Z", Suffix: testTsSuffix}).Filename(), "sonnet", true},
-		// Tombstone: the removed legacy nonce format is no longer inferred.
-		{"legacy nonce name not inferred", "2026-05-09T16-32-00-123456Z_from-codex_msg-abcd.md", "", false},
-		{"seq not zero-padded to 20", "from-codex_seq-7.md", "", false},
-		{"invalid slug (uppercase)", "from-CODEX_seq-00000000000000000001.md", "", false},
-		{"unstructured", "stray-message.md", "", false},
-		{"empty filename", "", "", false},
-	}
-	for _, c := range cases {
-		got, ok := InferSenderFromFilename(c.filename)
-		if got != c.wantSender || ok != c.wantOK {
-			t.Errorf("%s: got (%q, %v), want (%q, %v)",
-				c.name, got, ok, c.wantSender, c.wantOK)
-		}
-	}
-}
-
-// QuarantineInboxFile moves a malformed file to malformed/ with a
-// collision-resistant name, and refuses to overwrite an existing one.
 func TestQuarantineInboxFile(t *testing.T) {
 	root := t.TempDir()
 	inbox := filepath.Join(root, "inbox", "claude-code")
@@ -473,7 +398,7 @@ func TestListInboxMessagesSkipsSymlinks(t *testing.T) {
 	if err := os.WriteFile(target, []byte("not an inbox message\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	link := filepath.Join(inbox, MsgID{From: "codex", Seq: 1}.Filename())
+	link := filepath.Join(inbox, fixtureMessageID("", "codex", 1).Filename())
 	if err := os.Symlink(target, link); err != nil {
 		t.Skipf("symlink unavailable: %v", err)
 	}
@@ -484,34 +409,6 @@ func TestListInboxMessagesSkipsSymlinks(t *testing.T) {
 	}
 	if len(msgs) != 0 {
 		t.Fatalf("symlink inbox entry was listed: %#v", msgs)
-	}
-}
-
-// A seq message's advisory Timestamp is populated from the file mtime (a seq
-// name has no embedded timestamp). It is load-bearing for staleness/display,
-// never an ordering key.
-func TestListInboxMessagesSeqTimestampFromMtime(t *testing.T) {
-	inbox := t.TempDir()
-	writeSeqInbox(t, inbox, "alice", 1, []byte("seq"))
-	path := filepath.Join(inbox, MsgID{From: "alice", Seq: 1}.Filename())
-
-	mtime := time.Date(2026, 6, 2, 12, 0, 0, 0, time.UTC)
-	if err := os.Chtimes(path, mtime, mtime); err != nil {
-		t.Fatal(err)
-	}
-
-	msgs, err := ListInboxMessages(inbox)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if len(msgs) != 1 {
-		t.Fatalf("msgs = %d, want 1", len(msgs))
-	}
-	if msgs[0].Timestamp.IsZero() {
-		t.Fatal("seq Timestamp must not be zero (would mark every seq message ancient)")
-	}
-	if !msgs[0].Timestamp.UTC().Truncate(time.Second).Equal(mtime.UTC().Truncate(time.Second)) {
-		t.Fatalf("seq Timestamp = %s, want ~mtime %s", msgs[0].Timestamp.UTC(), mtime.UTC())
 	}
 }
 
