@@ -33,6 +33,7 @@ var errAncestryUnsupported = errors.New("process ancestry is not available on th
 
 // parentPIDOf returns pid's parent. Platform files supply it; tests replace it.
 var parentPIDOf = platformParentPID
+var processBirth = platformProcessBirth
 
 // maxAncestryHops bounds the walk. Real chains are a handful deep; the bound
 // only stops a lookup that cycles.

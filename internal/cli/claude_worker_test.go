@@ -22,6 +22,10 @@ func TestClaudeWorkerIdentity(t *testing.T) {
 		t.Fatal("births must be known and strictly ordered")
 	}
 	foreground := runnerPath{attached: true, parents: []int{11, 12}}
+	wrapped := runnerPath{attached: true, parents: []int{11, 12, 13}} // CLI → foreground Claude → script → runner
+	if !wrapped.claudeLauncher(11) {
+		t.Fatal("a non-exec wrapper is indistinguishable from a worker host")
+	}
 	nested := runnerPath{orphan: true, parents: []int{21, 22, 23, 1}}
 	if foreground.claudeLauncher(11) || nested.claudeLauncher(23) {
 		t.Fatal("foreground or remote ancestor qualified as launcher")
@@ -44,10 +48,16 @@ func TestClaudeShell(t *testing.T) {
 // The test holds the real lease. A short-lived supervisor launches a worker
 // which calls Stop, loses its supervisor and invokes the CLI again.
 func TestClaudeWorkerContinuity(t *testing.T) {
+	for _, name := range []string{"claude", "claude-code"} {
+		t.Run(name, func(t *testing.T) { testWorkerContinuity(t, name) })
+	}
+}
+
+func testWorkerContinuity(t *testing.T, wrapper string) {
 	root, cfg := setupConsumeFixture(t)
 	lease := completionLease(t, cfg)
 	defer loop.ReleaseLease(lease)
-	opts := runnerOptions{AgentID: "bob", Vendor: "anthropic", WrapperArgs: []string{"claude"}, Guarded: true}
+	opts := runnerOptions{AgentID: "bob", Vendor: "anthropic", WrapperArgs: []string{wrapper}, Guarded: true}
 	cleanup := startClaudeRecord(cfg, opts, lease.Token)
 	exe, err := os.Executable()
 	if err != nil {
@@ -125,6 +135,43 @@ func TestClaudeWorkerPhase(t *testing.T) {
 		}
 		return len(status.Archived), err
 	}
+	refuse := func(t *testing.T) {
+		t.Helper()
+		if err := cmdCheck(nil); !errors.Is(err, errForeignRunnerEnv) {
+			t.Fatalf("expected foreign runner refusal, got %v", err)
+		}
+	}
+	if phase == "relay" {
+		// The test binary between us and the worker is not a shell.
+		refuse(t)
+		return
+	}
+	t.Run("same birth tick", func(t *testing.T) {
+		original := processBirth
+		t.Cleanup(func() { processBirth = original })
+		processBirth = func(pid int) uint64 {
+			if pid == os.Getpid() {
+				return original(os.Getppid())
+			}
+			return original(pid)
+		}
+		if phase == "bind" {
+			if err := cmdCheck(nil); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := stop("session"); err != nil {
+				t.Fatal(err)
+			}
+			if r, ok := readClaudeRecord(cfg, "bob"); !ok || r.Worker != 0 {
+				t.Fatal("bound in the worker's birth tick")
+			}
+			if err := loop.InvalidateReceiveCompletion(cfg, "bob"); err != nil {
+				t.Fatal(err)
+			}
+		} else {
+			refuse(t)
+		}
+	})
 	if phase == "bind" {
 		// Without receive completion there is nothing to bind, even on exit 0.
 		if _, err := stop("session"); err != nil {
@@ -159,6 +206,26 @@ func TestClaudeWorkerPhase(t *testing.T) {
 	}
 	if !errors.Is(runnerAncestryCheck(), errForeignRunnerEnv) {
 		t.Fatal("expected parent loss")
+	}
+	t.Run("cycle above worker", func(t *testing.T) {
+		original := parentPIDOf
+		t.Cleanup(func() { parentPIDOf = original })
+		parentPIDOf = func(pid int) (int, error) {
+			if pid == os.Getppid() {
+				return os.Getpid(), nil
+			}
+			return original(pid)
+		}
+		refuse(t)
+	})
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	relay := exec.Command(exe, "-test.run", "^TestClaudeWorkerPhase$")
+	relay.Env = append(os.Environ(), "CLAUDE_WORKER_TEST_PHASE=relay")
+	if out, err := relay.CombinedOutput(); err != nil {
+		t.Fatalf("non-shell relay: %v %s", err, out)
 	}
 	if err := cmdSend([]string{"--to", "alice", "--body", "response"}); err != nil {
 		t.Fatal(err)
@@ -233,17 +300,19 @@ func TestClaudeWorkerPhase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	expired := *claim
-	expired.LastSeen = time.Now().Add(-time.Minute)
-	writeCatalogClaim(t, cfg, expired)
-	if err := cmdCheck(nil); !errors.Is(err, errForeignRunnerEnv) {
-		t.Fatalf("accepted expired lease: %v", err)
+	for name, mutate := range map[string]func(*loop.ServeClaim){
+		"expired": func(c *loop.ServeClaim) { c.LastSeen = time.Now().Add(-time.Minute) },
+		"future":  func(c *loop.ServeClaim) { c.LastSeen = time.Now().Add(time.Minute) },
+		"rotated": func(c *loop.ServeClaim) { c.ServeToken = "replacement" },
+		"boot":    func(c *loop.ServeClaim) { c.BootRef = "other" },
+		"runner":  func(c *loop.ServeClaim) { c.PID++ },
+	} {
+		t.Run(name, func(t *testing.T) {
+			changed := *claim
+			mutate(&changed)
+			writeCatalogClaim(t, cfg, changed)
+			refuse(t)
+		})
 	}
-	claim.ServeToken = "replacement"
-	writeCatalogClaim(t, cfg, *claim)
-	if err := cmdCheck(nil); !errors.Is(err, errForeignRunnerEnv) {
-		t.Fatalf("accepted rotated lease: %v", err)
-	}
-	claim.ServeToken = resolveGuardSession()
 	writeCatalogClaim(t, cfg, *claim)
 }

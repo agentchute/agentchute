@@ -37,7 +37,7 @@ func processStat(pid int) ([]string, error) {
 	return fields, nil
 }
 
-func processBirth(pid int) uint64 {
+func platformProcessBirth(pid int) uint64 {
 	// Field 22 is relative to the boot clock in the reader's time namespace.
 	for _, ns := range []string{"pid", "time"} {
 		self, err := os.Readlink("/proc/self/ns/" + ns)

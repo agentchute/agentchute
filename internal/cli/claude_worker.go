@@ -49,8 +49,11 @@ func (r claudeRecord) save(cfg *loop.Config) error {
 
 // Called before the wrapper starts. Failure only disables continuity.
 func startClaudeRecord(cfg *loop.Config, opts runnerOptions, token string) func() {
-	if cfg.Remote != nil || !opts.Guarded || opts.Vendor != "anthropic" ||
-		len(opts.WrapperArgs) == 0 || filepath.Base(opts.WrapperArgs[0]) != "claude" || token == "" {
+	if cfg.Remote != nil || !opts.Guarded || len(opts.WrapperArgs) == 0 || token == "" {
+		return func() {}
+	}
+	spec, ok := wrapperSpecForName(opts.WrapperArgs[0])
+	if !ok || spec.Key != "claude" || opts.Vendor != spec.Vendor {
 		return func() {}
 	}
 	r := claudeRecord{ID: opts.AgentID, Repo: cfg.ControlRepo, Dir: cfg.LoopDir, Epoch: claudeDigest(token),
@@ -99,6 +102,7 @@ func commandShell(argv []string) bool {
 	return false
 }
 
+// A non-exec wrapper can make the foreground client look like a worker and take the only slot.
 func (p runnerPath) claudeLauncher(worker int) bool {
 	if worker <= 1 || len(p.parents) < 2 {
 		return false
@@ -183,6 +187,8 @@ func admitClaude(path runnerPath, command, id, repo, dir string, hook []byte) *c
 }
 
 // This extra admission check never replaces the normal send/consume fences.
+// Serve is not a subreaper. A second runner cannot adopt the bound
+// worker, and a runner interposed below it would fail claudeLauncher.
 func (a *claudeAdmission) valid() bool {
 	r := a.record
 	if processBirth(r.Runner) != r.RunnerBirth {
