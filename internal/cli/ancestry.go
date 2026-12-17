@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -43,59 +44,76 @@ const maxAncestryHops = 64
 // the value is not a pid. Any other error means the walk could not finish —
 // that proves nothing either way, and callers treat it as a warning.
 func runnerAncestryCheck() error {
+	_, err := walkRunner()
+	return err
+}
+
+// Only a positive walk may bind a worker. A miss must reach init to use one.
+// A skipped, incomplete or cyclic walk supplies neither kind of evidence.
+type runnerPath struct {
+	runner           int
+	parents          []int
+	attached, orphan bool
+}
+
+func walkRunner() (path runnerPath, err error) {
 	if err := recoverServeIdentity(false); err != nil {
-		return err
+		return path, err
 	}
 	raw := strings.TrimSpace(os.Getenv("AGENTCHUTE_RUNNER_PID"))
 	if raw == "" {
-		return nil
+		return path, nil
 	}
 	want, err := strconv.Atoi(raw)
 	if err != nil || want <= 0 {
-		return fmt.Errorf("%w: AGENTCHUTE_RUNNER_PID=%q is not a pid", errForeignRunnerEnv, raw)
+		return path, fmt.Errorf("%w: AGENTCHUTE_RUNNER_PID=%q is not a pid", errForeignRunnerEnv, raw)
 	}
 	// Compare every pid on the chain — init included — before stopping there:
 	// a serve running as PID 1 (a container's init) is a real runner, and
 	// stopping at a parent of 1 before visiting it refused all its descendants
 	// (PR #211 gate, codex).
+	path.runner = want
 	pid := os.Getpid()
 	for hop := 0; hop < maxAncestryHops; hop++ {
 		if pid == want {
-			return nil
+			path.attached = true
+			return path, nil
 		}
 		if pid <= 1 {
+			path.orphan = pid == 1
 			break
 		}
 		ppid, err := parentPIDOf(pid)
 		if errors.Is(err, errAncestryUnsupported) {
-			return nil
+			return path, nil
 		}
 		if err != nil {
-			return fmt.Errorf("cannot confirm this process runs under AGENTCHUTE_RUNNER_PID=%d: parent of pid %d: %w", want, pid, err)
+			return path, fmt.Errorf("cannot confirm this process runs under AGENTCHUTE_RUNNER_PID=%d: parent of pid %d: %w", want, pid, err)
 		}
-		if ppid == pid {
+		if ppid == pid || slices.Contains(path.parents, ppid) {
 			break
 		}
+		path.parents = append(path.parents, ppid)
 		pid = ppid
 	}
-	return fmt.Errorf("%w: AGENTCHUTE_RUNNER_PID=%d is not an ancestor of this process (pid %d), so its AGENTCHUTE_* env belongs to another lane — a shared daemon or background host started it (codex 0.161: relaunch the lane with --no-daemon); run this from the lane's own session",
+	return path, fmt.Errorf("%w: AGENTCHUTE_RUNNER_PID=%d is not an ancestor of this process (pid %d), so its AGENTCHUTE_* env belongs to another lane — a shared daemon or background host started it (codex 0.161: relaunch the lane with --no-daemon); run this from the lane's own session",
 		errForeignRunnerEnv, want, os.Getpid())
 }
 
-// requireRunnerAncestry is the fail-closed policy, for the commands that
-// consume, commit or send as the lane (check, ack, turn-end, send): a foreign
-// env refuses; a walk that could not finish only warns, so a platform quirk
-// never wedges a lane.
-func requireRunnerAncestry(command string) error {
-	err := runnerAncestryCheck()
-	if err == nil {
-		return nil
+// Preserve the existing warning policy for lookup failures. Only Claude Stop
+// may record a passing path. A verified detached path is read-only.
+func requireRunnerAncestry(command, id, repo, dir string, hook []byte) (*claudeAdmission, error) {
+	path, err := walkRunner()
+	if path.orphan || (path.attached && command == "turn-end") {
+		if a := admitClaude(path, command, id, repo, dir, hook); a != nil {
+			return a, nil
+		}
 	}
-	if errors.Is(err, errForeignRunnerEnv) {
-		return err
+	if err != nil && !errors.Is(err, errForeignRunnerEnv) {
+		fmt.Fprintf(os.Stderr, "warning: agentchute %s: %v\n", command, err)
+		return nil, nil
 	}
-	fmt.Fprintf(os.Stderr, "warning: agentchute %s: %v\n", command, err)
-	return nil
+	return nil, err
 }
 
 // warnRunnerAncestry is the fail-open policy, for hook commands that must never

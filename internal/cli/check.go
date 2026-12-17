@@ -80,7 +80,7 @@ func checkTo(args []string, out io.Writer) error {
 	if fs.NArg() != 0 {
 		return checkUsage(fmt.Errorf("unexpected positional arguments: %s", strings.Join(fs.Args(), " ")))
 	}
-	if err := requireRunnerAncestry("check"); err != nil {
+	if _, err := requireRunnerAncestry("check", agentID, controlRepo, loopDir, nil); err != nil {
 		return err
 	}
 

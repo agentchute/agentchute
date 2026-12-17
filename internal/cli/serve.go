@@ -611,6 +611,8 @@ func runWrapper(cfg *loop.Config, opts runnerOptions, cwd string) error {
 		return fmt.Errorf("write serve identity: %w", err)
 	}
 	defer removeIdentity()
+	removeWorker := startClaudeRecord(cfg, opts, lease.Token)
+	defer removeWorker()
 
 	// Lease admitted: now (and only now) probe codex for --no-daemon, with the
 	// env the child itself gets.

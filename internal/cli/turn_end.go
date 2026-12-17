@@ -85,9 +85,6 @@ func cmdTurnEnd(args []string) error {
 	if err := recoverServeIdentity(museHook != ""); err != nil {
 		return err
 	}
-	if err := requireRunnerAncestry("turn-end"); err != nil {
-		return err
-	}
 	// Hook stdin is read only in a hook mode: a hand-run turn-end must never
 	// wait on a terminal.
 	// Read once: the codex foreign-thread check and stop_hook_active both
@@ -98,6 +95,14 @@ func cmdTurnEnd(args []string) error {
 	var hookBody []byte
 	if jsonOut || codexHook == "Stop" || geminiHook == "AfterAgent" || museHook == "Stop" {
 		hookBody = readHookStdin(hookStdin())
+	}
+	var claudeHook []byte
+	if jsonOut && codexHook == "" && geminiHook == "" && museHook == "" && agyHook == "" {
+		claudeHook = hookBody
+	}
+	continuity, err := requireRunnerAncestry("turn-end", agentID, controlRepo, loopDir, claudeHook)
+	if err != nil {
+		return err
 	}
 	var hookIn turnEndHookInput
 	if len(hookBody) > 0 {
@@ -272,6 +277,9 @@ func cmdTurnEnd(args []string) error {
 	emitGateBlockedStderr(status)
 	if status.Blocked {
 		return errBlocked
+	}
+	if repairErr == nil && withheld == nil {
+		continuity.bind()
 	}
 	return nil
 }

@@ -373,10 +373,16 @@ func runGuardHook(args []string, stdin io.Reader) error {
 	// stderr warning is the only signal a lane gets that its hooks run on
 	// someone else's env.
 	decision := guardDecision{Allowed: true}
+	var claudeHook []byte
+	if codexHook == "" && geminiHook == "" && agyHook == "" && museHook == "" {
+		claudeHook = stdinBody
+	}
 	identityErr := recoverServeIdentity(museHook != "")
 	if identityErr != nil {
 		fmt.Fprintf(os.Stderr, "warning: agentchute guard: %v\n", identityErr)
-	} else if warnRunnerAncestry("guard") {
+	} else if _, err := requireRunnerAncestry("guard", agentID, controlRepo, loopDir, claudeHook); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: agentchute guard: %v\n", err)
+	} else {
 		if codexHook == "PreToolUse" {
 			// Latched or not: a hidden codex thread is a hazard at any time.
 			toolName, inputText := guardAllInputStrings(stdinBody)

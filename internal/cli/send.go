@@ -64,7 +64,8 @@ func cmdSendWithOp(args []string, send sendOperation) error {
 	if fs.NArg() != 0 {
 		return sendUsage(fmt.Errorf("unexpected positional arguments: %s", strings.Join(fs.Args(), " ")))
 	}
-	if err := requireRunnerAncestry("send"); err != nil {
+	continuity, err := requireRunnerAncestry("send", fromID, controlRepo, loopDir, nil)
+	if err != nil {
 		return err
 	}
 	var replyBySet, replyToSet, bodySet, bodyFileSet bool
@@ -232,6 +233,9 @@ func cmdSendWithOp(args []string, send sendOperation) error {
 	// so a write from a fenced (reclaimed) agent fails closed (MintSendStamp's
 	// VerifyFence -> ErrFenced). Empty env (no serve lease) => intentionally
 	// unfenced.
+	if continuity != nil && !continuity.valid() {
+		return errForeignRunnerEnv
+	}
 	sendReq := op.SendReq{
 		To:         toID,
 		Content:    content,
