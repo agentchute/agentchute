@@ -144,6 +144,16 @@ probe_deps() {
 extract_tag_from_url() {
 	url="$1"
 	expected_prefix="${GITHUB}/releases/tag/"
+	if [ -z "${AGENTCHUTE_BASE_URL:-}" ]; then
+		# A transfer can change the owner in the redirect. Only the tag
+		# comes from this URL. Downloads still use the configured base.
+		path=${url#https://github.com/}
+		owner=${path%%/*}
+		case "$owner" in
+			''|*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-]*) return 0 ;;
+		esac
+		expected_prefix="https://github.com/${owner}/${REPO_NAME}/releases/tag/"
+	fi
 	case "$url" in
 		"${expected_prefix}"*)
 			printf '%s' "${url#"${expected_prefix}"}"

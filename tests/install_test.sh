@@ -120,16 +120,75 @@ if [ -n "$old_no_path" ]; then AGENTCHUTE_NO_PATH_UPDATE=$old_no_path; else unse
 # extract_tag_from_url
 # -----------------------------------------------------------------------
 
-# Happy path: GitHub /releases/latest redirects to /releases/tag/<tag>.
-tag=$(extract_tag_from_url "https://github.com/agentchute/agentchute/releases/tag/v0.1.0")
-assert_eq "extract tag v0.1.0" "v0.1.0" "$tag"
+# GitHub can redirect the latest release to a new owner after a transfer.
+for owner in agentchute AlexAvilov test-owner2; do
+	for version in v1.8.0 v1.8.1-rc.1; do
+		assert_eq "extract $owner $version" "$version" \
+			"$(extract_tag_from_url "https://github.com/$owner/agentchute/releases/tag/$version")"
+	done
+done
 
-tag=$(extract_tag_from_url "https://github.com/agentchute/agentchute/releases/tag/v0.2.0-rc.1")
-assert_eq "extract tag with rc" "v0.2.0-rc.1" "$tag"
+for url in \
+	https://example.com/agentchute/agentchute/releases/tag/v1.8.0 \
+	https://github.com.example.com/agentchute/agentchute/releases/tag/v1.8.0 \
+	http://github.com/agentchute/agentchute/releases/tag/v1.8.0 \
+	https://github.com//agentchute/releases/tag/v1.8.0 \
+	https://github.com/team/user/agentchute/releases/tag/v1.8.0 \
+	https://github.com/test_owner/agentchute/releases/tag/v1.8.0 \
+	https://github.com/café/agentchute/releases/tag/v1.8.0 \
+	https://github.com/AlexAvilov/sibling/releases/tag/v1.8.0 \
+	https://github.com/AlexAvilov/agentchute-extra/releases/tag/v1.8.0 \
+	"$GITHUB/releases/tags/v1.8.0" "$GITHUB/releases/latest" "$GITHUB/releases/tag/"; do
+	assert_eq "reject $url" "" "$(extract_tag_from_url "$url")"
+done
 
-# Unexpected URL shape → empty.
-tag=$(extract_tag_from_url "https://github.com/agentchute/agentchute/releases")
-assert_eq "extract empty on bad URL" "" "$tag"
+redirect_base=https://github.com/AlexAvilov/agentchute
+extract_with_base() {
+	AGENTCHUTE_BASE_URL=$1 AGENTCHUTE_INSTALL_LIB=1 \
+		sh -c '. ./install.sh; extract_tag_from_url "$1"' sh "$2"
+}
+
+assert_eq "empty override follows owner redirect" v1.8.0 \
+	"$(extract_with_base "" "$redirect_base/releases/tag/v1.8.0")"
+for base in http://127.0.0.1:8080/repo file:///tmp/repo "$GITHUB"; do
+	assert_eq "accept exact override $base" v1.8.0 \
+		"$(extract_with_base "$base" "$base/releases/tag/v1.8.0")"
+	assert_eq "reject redirect outside $base" "" \
+		"$(extract_with_base "$base" "$redirect_base/releases/tag/v1.8.0")"
+done
+
+# Simulate the final HEAD URL locally. Inspect both URLs built by main before
+# its dry-run exit, including checksums.txt which the printed plan omits.
+lookup_log=$(mktemp)
+planned_urls() (
+	unset AGENTCHUTE_VERSION AGENTCHUTE_FRESH
+	curl() {
+		printf '%s\n' "$*" >>"$lookup_log"
+		printf '%s' "$redirect_base/releases/tag/v1.8.1-rc.1"
+	}
+	main --dry-run --no-setup --to "$PWD" "$@" >/dev/null 2>&1
+	printf '%s\n' "$archive_url" "$checksums_url"
+)
+download_base="$GITHUB/releases/download/v1.8.1-rc.1"
+asset="agentchute_1.8.1-rc.1_$(detect_os)_$(detect_arch).tar.gz"
+assert_eq "redirect supplies only the tag for both downloads" \
+	"$download_base/$asset
+$download_base/checksums.txt" "$(planned_urls)"
+assert_true "latest lookup used the configured base" "grep -F '$GITHUB/releases/latest' \"\$lookup_log\" >/dev/null"
+: >"$lookup_log"
+planned_urls --version v1.8.0 >/dev/null
+assert_eq "pinned version skips latest lookup" "" "$(cat "$lookup_log")"
+rm -f "$lookup_log"
+
+resolve_redirect() (
+	curl() { printf '%s' "$redirect"; }
+	resolve_latest_version
+)
+for invalid in bad v1.8.0/extra 'v1.8.0?x' ''; do
+	redirect="$redirect_base/releases/tag/$invalid"
+	assert_eq "extract literal suffix '$invalid'" "$invalid" "$(extract_tag_from_url "$redirect")"
+	assert_false "reject invalid suffix '$invalid' during resolution" "resolve_redirect >/dev/null"
+done
 
 # -----------------------------------------------------------------------
 # checksum_line_for — exact-filename match, not substring
