@@ -162,11 +162,13 @@ done
 lookup_log=$(mktemp)
 planned_urls() (
 	unset AGENTCHUTE_VERSION AGENTCHUTE_FRESH
+	# shellcheck disable=SC2329  # The sourced installer calls this stub during latest lookup.
 	curl() {
 		printf '%s\n' "$*" >>"$lookup_log"
 		printf '%s' "$redirect_base/releases/tag/v1.8.1-rc.1"
 	}
 	main --dry-run --no-setup --to "$PWD" "$@" >/dev/null 2>&1
+	# shellcheck disable=SC2154  # The sourced main assigns both URLs before its dry-run exit.
 	printf '%s\n' "$archive_url" "$checksums_url"
 )
 download_base="$GITHUB/releases/download/v1.8.1-rc.1"
@@ -181,6 +183,7 @@ assert_eq "pinned version skips latest lookup" "" "$(cat "$lookup_log")"
 rm -f "$lookup_log"
 
 resolve_redirect() (
+	# shellcheck disable=SC2329  # The sourced resolve_latest_version calls this stub.
 	curl() { printf '%s' "$redirect"; }
 	resolve_latest_version
 )
