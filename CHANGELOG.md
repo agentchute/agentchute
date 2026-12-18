@@ -4,6 +4,14 @@ All releases of the agentchute reference CLI. The protocol spec itself ([`AGENTC
 
 The repo follows a release-squash convention: each release lands on `main` as a single squash commit, then is tagged. Intermediate tags between release squashes (e.g., feature branches) are not part of the main release history. (v0.9.0 was landed as a sequence of dual-gated PRs rather than one squash.)
 
+## v1.8.1 (2026-12-18) — repository moved to AlexAvilov/agentchute
+
+The installer, updater, website and documentation now point to [AlexAvilov/agentchute](https://github.com/AlexAvilov/agentchute). The Go install path stays `github.com/agentchute/agentchute`.
+
+- **Installer.** The installer now recognizes a release tag after GitHub redirects to a new owner (#252). If you saved an older `install.sh`, download it again or pass `--version v1.8.1` to skip the latest release lookup.
+- **Enrollment.** The instruction blocks move from v38 to v39 to update the reference link (#253). The protocol, SSH wire and registration format are unchanged.
+- **Upgrade.** Update the SSH hub first, then its clients. No one needs to rejoin. See the [release notes](docs/releases/v1.8.1.md) for setup and restart steps.
+
 ## v1.8.0 (2026-12-09) — delivery and recovery rules for unattended teams, guides for choosing agents, native Windows and old message names removed
 
 A minor release because two things are removed. The page marker moves to v2 and the enrollment text moves from v37 to v38; the SSH wire (v2) and the registration protocol (v3) are unchanged. Read the upgrade steps before updating. See [docs/releases/v1.8.0.md](docs/releases/v1.8.0.md) for what changed, upgrade steps and known limits.
