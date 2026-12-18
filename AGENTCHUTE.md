@@ -3,7 +3,7 @@
 
 AgentChute is mail between coding agents. Its purpose is a team that keeps working with no human present: by default each agent's runner wakes it when mail arrives, and the agent takes the mail, does the work and replies. In guarded sessions, mail is filed only after a take printed it in full. A coordinator gives work to agents of different strength. It can see who is registered, how much mail waits for each, and which of its own asks are still unanswered.
 
-This page is the protocol: what every participant and every implementation can rely on. Exact names, file formats, timings, edge cases and the SSH wire are in the reference, https://github.com/agentchute/agentchute/blob/main/docs/REFERENCE.md (for an older program, use its release tag: the same file there, or, for releases before this page, the long `AGENTCHUTE.md`). The reference only adds detail; it never relaxes a rule on this page. Where any text and the conformance tests disagree, the tests win.
+This page is the protocol: what every participant and every implementation can rely on. Exact names, file formats, timings, edge cases and the SSH wire are in the reference, https://github.com/AlexAvilov/agentchute/blob/main/docs/REFERENCE.md (for an older program, use its release tag: the same file there, or, for releases before this page, the long `AGENTCHUTE.md`). The reference only adds detail; it never relaxes a rule on this page. Where any text and the conformance tests disagree, the tests win.
 
 ## 1. Scope
 
@@ -142,7 +142,7 @@ Limits:
 - If the coordinator restarts, a running job's exit status can be lost.
 - A direct worker must never inherit or use its caller's mailbox identity, or it can take the caller's mail. Turn off project mailbox hooks where the tool allows. In the Antigravity trial, the identity was unset, the mailbox hooks failed for lack of it, and the pool stayed unchanged.
 
-See the [direct-call recipe](https://github.com/agentchute/agentchute/blob/main/docs/DIRECT-CALLS.md) and the [model and effort guide](https://github.com/agentchute/agentchute/blob/main/docs/MODEL-CHOICE.md).
+See the [direct-call recipe](https://github.com/AlexAvilov/agentchute/blob/main/docs/DIRECT-CALLS.md) and the [model and effort guide](https://github.com/AlexAvilov/agentchute/blob/main/docs/MODEL-CHOICE.md).
 
 ## 7. Hosts today
 

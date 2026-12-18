@@ -763,4 +763,4 @@ The reference CLI writes integer `v: 3` on registration rows and renders that wi
 
 ### Appendix D. Compatibility history
 
-For the release and compatibility history, see https://github.com/agentchute/agentchute/blob/main/CHANGELOG.md and https://github.com/agentchute/agentchute/tree/main/docs/releases.
+For the release and compatibility history, see https://github.com/AlexAvilov/agentchute/blob/main/CHANGELOG.md and https://github.com/AlexAvilov/agentchute/tree/main/docs/releases.

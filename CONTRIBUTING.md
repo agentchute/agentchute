@@ -20,7 +20,7 @@ Thanks for considering it. Three things up-front:
 ## Setup
 
 ```sh
-git clone https://github.com/agentchute/agentchute
+git clone https://github.com/AlexAvilov/agentchute
 cd agentchute
 go test ./...
 go build ./...

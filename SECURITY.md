@@ -15,6 +15,12 @@ Concretely, on a shared `.agentchute/loop/`:
 
 **Don't run agents — or share a loop directory — you don't trust on your machine.** The threat model agentchute defends against is *your own agents making mistakes*, not a malicious co-tenant.
 
+## Release channel and names
+
+- The installer, updater and raw file URLs use [AlexAvilov/agentchute](https://github.com/AlexAvilov/agentchute). Before renaming or deleting the `AlexAvilov` account, ship a release that points the updater to its new home.
+- Keep the Go module path `github.com/agentchute/agentchute` for imports and Go installs. Never replace it across the whole repository.
+- Alex must retain ownership of the `agentchute` GitHub organization. Keep two-factor authentication required, disable repository creation by members and install no apps. Never rename or delete the organization. To preserve redirects, nobody may recreate the `agentchute` repository or fork any repository into the organization, including agents using Alex's account.
+
 ## Supported versions
 
 Only the **latest release** receives fixes. There is no LTS or backport line.

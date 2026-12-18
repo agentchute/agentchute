@@ -63,7 +63,7 @@ assert_false "invalid: shell meta"  "is_valid_version 'v0.1.0\$x'"
 # -----------------------------------------------------------------------
 
 assert_eq "release base: default GitHub" \
-	"https://github.com/agentchute/agentchute" "$GITHUB"
+	"https://github.com/AlexAvilov/agentchute" "$GITHUB"
 override_base=$(AGENTCHUTE_BASE_URL="file:///tmp/agentchute-release" AGENTCHUTE_INSTALL_LIB=1 sh -c '. ./install.sh; printf "%s" "$GITHUB"')
 assert_eq "release base: test override" \
 	"file:///tmp/agentchute-release" "$override_base"
@@ -121,7 +121,7 @@ if [ -n "$old_no_path" ]; then AGENTCHUTE_NO_PATH_UPDATE=$old_no_path; else unse
 # -----------------------------------------------------------------------
 
 # GitHub can redirect the latest release to a new owner after a transfer.
-for owner in agentchute AlexAvilov test-owner2; do
+for owner in AlexAvilov agentchute test-owner2; do
 	for version in v1.8.0 v1.8.1-rc.1; do
 		assert_eq "extract $owner $version" "$version" \
 			"$(extract_tag_from_url "https://github.com/$owner/agentchute/releases/tag/$version")"
@@ -142,7 +142,7 @@ for url in \
 	assert_eq "reject $url" "" "$(extract_tag_from_url "$url")"
 done
 
-redirect_base=https://github.com/AlexAvilov/agentchute
+redirect_base=https://github.com/agentchute/agentchute
 extract_with_base() {
 	AGENTCHUTE_BASE_URL=$1 AGENTCHUTE_INSTALL_LIB=1 \
 		sh -c '. ./install.sh; extract_tag_from_url "$1"' sh "$2"

@@ -39,7 +39,7 @@ watchdog — those were removed in 0.8.
 
 ```sh
 # install + wire the repo once
-curl -fsSL https://raw.githubusercontent.com/agentchute/agentchute/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/AlexAvilov/agentchute/main/install.sh | sh
 agentchute setup --wake runner --wrappers all --yes
 
 # start each agent in its own terminal, with a pinned id

@@ -31,7 +31,7 @@ The agents exchange requests and replies through their own inboxes. Use it for r
 For this example, install Claude Code and Codex first. Then run this in your project folder:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/agentchute/agentchute/main/install.sh | sh
+curl -fsSL https://raw.githubusercontent.com/AlexAvilov/agentchute/main/install.sh | sh
 ```
 
 Review and approve the installer's setup plan. It adds the command-line tool and project instructions for your agents. Open three new terminals in the same project folder: two for Claude Code and one for Codex. Run one command in each:
