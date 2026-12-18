@@ -6,7 +6,7 @@
 #
 # Usage:
 #   sh install.sh [--version VERSION] [--to DIR] [--setup|--no-setup] [--wake MODE] [--fresh] [--yes] [--dry-run]
-#   curl -fsSL https://raw.githubusercontent.com/agentchute/agentchute/main/install.sh | sh
+#   curl -fsSL https://raw.githubusercontent.com/AlexAvilov/agentchute/main/install.sh | sh
 #
 # --fresh performs a DESTRUCTIVE clean reinstall: it installs the new binary and
 # then runs `agentchute setup --reset --wipe-state` to wipe loop runtime state
@@ -29,13 +29,13 @@
 #
 # Security: this script verifies release checksums; piping the installer
 # still trusts this GitHub repository. To inspect before running:
-#   curl -fsSLO https://raw.githubusercontent.com/agentchute/agentchute/main/install.sh
+#   curl -fsSLO https://raw.githubusercontent.com/AlexAvilov/agentchute/main/install.sh
 #   less install.sh
 #   sh install.sh
 
 set -eu
 
-REPO_OWNER="agentchute"
+REPO_OWNER="AlexAvilov"
 REPO_NAME="agentchute"
 GITHUB="${AGENTCHUTE_BASE_URL:-https://github.com/${REPO_OWNER}/${REPO_NAME}}"
 

@@ -28,7 +28,7 @@ import (
 // but performs the download/verify/replace in pure Go — it never fetches or
 // executes a remote shell script. Variable so tests can point it at a local
 // httptest server.
-var updateGitHubBase = "https://github.com/agentchute/agentchute"
+var updateGitHubBase = "https://github.com/AlexAvilov/agentchute"
 
 // updateMaxAsset caps the archive we will buffer/verify and the extracted
 // member size (defense against a hostile or corrupt release asset). Variable so
