@@ -38,7 +38,7 @@ var specMarkerRE = regexp.MustCompile(`<!-- agentchute-spec v(\d+) -->`)
 var embeddedSpecContent string
 
 const (
-	enrollmentVersion       = 39
+	enrollmentVersion       = 40
 	specVersion             = 2
 	gitignoreVersion        = 3
 	gitignoreBegin          = "# agentchute-gitignore v3 begin"
@@ -54,10 +54,8 @@ const (
 // drift). The embed lives in the root main package; Main injects it here.
 var enrollmentWrapperTemplate string
 
-// enrollmentAgentsTemplate is rendered into AGENTS.md: the wrapper table
-// replaces per-tool inlined values so it works as a universal index. Single
-// source of truth: templates/enrollment/agents.md at repo root. The embed
-// lives in the root main package; Main injects it here.
+// enrollmentAgentsTemplate is the host-independent block for AGENTS.md.
+// The root main package embeds templates/enrollment/agents.md and injects it here.
 var enrollmentAgentsTemplate string
 
 // gitignoreStanzaTemplate is appended to .gitignore in a git worktree. NAMESPACE
