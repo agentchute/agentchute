@@ -310,6 +310,8 @@ fence), and inbox polling in both attention modes.
 Use auto (the default) for any session that must wake on its own, including
 workers and coordinators. If mail arrives while you have a half-typed line,
 the runner can append its cue to your line and submit both together.
+It waits at recognized confirmation prompts, but it can miss unfamiliar
+dialogs or mistake other output for a question.
 
 Use manual only for a session you drive by hand the whole time. The runner
 passes through your input and never types, so mail cannot wake the session.
@@ -396,6 +398,7 @@ type runnerRuntime struct {
 	heldUnconfirmed    bool
 	lastOutputUnixNano atomic.Int64
 	lastInputUnixNano  atomic.Int64
+	screen             screenTail
 
 	wakeCh chan *wakeAttempt
 	stopCh chan struct{}
@@ -1317,8 +1320,26 @@ func (r *runnerRuntime) heldNeedsCheck(held *loop.ReceiveSet) bool {
 // wrapper. Retirement adds no escalation of its own: a wrapper that never
 // looks idle simply never receives the cue, and the attempt ends when the
 // mail does.
+//
+// A visible permission or choice question holds both the cue and the Ctrl-C
+// (serve_prompt.go): a question is quiet, so it looks idle, and the cue's
+// Enter would answer it. The attempt stays outstanding, so the wake is still
+// owed and goes out once a key press answers the question or later output
+// replaces it. The busy grace starts again when a hold ends, so an answer is
+// not met by an interrupt at once. A question raised by the runner's own
+// Ctrl-C holds the cue too, and that attempt does not interrupt a second time.
 func (r *runnerRuntime) waitForInjectionWindow(a *wakeAttempt) bool {
 	started := time.Now()
+	holding, logged, interrupted := false, false, false
+	// interrupt sends the configured Ctrl-C and reports whether the cue may follow.
+	interrupt := func() bool {
+		if err := r.writeAutomatic([]byte{0x03}); err != nil {
+			return false
+		}
+		interrupted = true
+		time.Sleep(300 * time.Millisecond)
+		return !r.questionVisible()
+	}
 	for {
 		if r.shutdownRequested.Load() {
 			return false
@@ -1329,23 +1350,33 @@ func (r *runnerRuntime) waitForInjectionWindow(a *wakeAttempt) bool {
 			return false
 		default:
 		}
-		if r.isIdle() {
-			return true
+		switch {
+		case r.questionVisible():
+			holding = true
+			if !logged {
+				logged = true
+				r.logf("agentchute serve: wake attempt %d waits: a question is on screen\n", a.id)
+			}
+		case holding:
+			holding, started = false, time.Now()
 		}
-		if !a.recue {
-			switch r.opts.InterruptPolicy {
-			case interruptAfterIdle:
-				// Keep waiting.
-			case interruptAfterGrace:
-				if time.Since(started) >= r.opts.BusyGrace {
-					_ = r.writeAutomatic([]byte{0x03})
-					time.Sleep(300 * time.Millisecond)
-					return true
-				}
-			case interruptAlways:
-				_ = r.writeAutomatic([]byte{0x03})
-				time.Sleep(300 * time.Millisecond)
+		if !holding {
+			if r.isIdle() {
 				return true
+			}
+			if !a.recue && !interrupted {
+				switch r.opts.InterruptPolicy {
+				case interruptAfterIdle:
+					// Keep waiting.
+				case interruptAfterGrace:
+					if time.Since(started) >= r.opts.BusyGrace && interrupt() {
+						return true
+					}
+				case interruptAlways:
+					if interrupt() {
+						return true
+					}
+				}
 			}
 		}
 		select {
@@ -1440,7 +1471,7 @@ func (r *runnerRuntime) copyPTYOutput() {
 		}
 		n, err := ptmx.Read(buf)
 		if n > 0 {
-			r.lastOutputUnixNano.Store(time.Now().UnixNano())
+			r.noteOutput(buf[:n])
 			if _, werr := os.Stdout.Write(buf[:n]); werr != nil {
 				r.logf("agentchute serve: write stdout: %v\n", werr)
 				return
@@ -1457,7 +1488,8 @@ func (r *runnerRuntime) copyInput() {
 	for {
 		n, err := os.Stdin.Read(buf)
 		if n > 0 {
-			r.lastInputUnixNano.Store(time.Now().UnixNano())
+			// Before the write: output the key causes must land after the reset.
+			r.noteInput(buf[:n])
 			if werr := r.writePTY(buf[:n]); werr != nil {
 				return
 			}
@@ -1533,6 +1565,10 @@ func (r *runnerRuntime) stopLoops() {
 func (r *runnerRuntime) writeAutomatic(p []byte) error {
 	if r.opts.Attention == loop.AttentionManual {
 		return errors.New("automatic input disabled by --attention manual")
+	}
+	// A dialog can appear while the runner rechecks the inbox after waiting.
+	if r.questionVisible() {
+		return errors.New("automatic input deferred at a confirmation prompt")
 	}
 	return r.writePTY(p)
 }

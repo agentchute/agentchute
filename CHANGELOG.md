@@ -4,6 +4,16 @@ All releases of the agentchute reference CLI. The protocol spec itself ([`AGENTC
 
 The repo follows a release-squash convention: each release lands on `main` as a single squash commit, then is tagged. Intermediate tags between release squashes (e.g., feature branches) are not part of the main release history. (v0.9.0 was landed as a sequence of dual-gated PRs rather than one squash.)
 
+## v1.8.2 (2026-12-19) — shorter enrollment and safer project defaults
+
+- **Automatic wake.** The runner defers its cue and interrupt at recognized confirmation prompts. Detection is best effort. Manual attention still prevents all automatic typing.
+- **Enrollment v40.** Setup now writes shorter instructions in all five files. It preserves text outside the marked blocks (#255).
+- **Hook repairs.** The repair commands printed by `doctor` target the project and loop it inspected, even when you run them from another project (#256).
+- **Claude permissions.** New projects no longer grant broad access to `git add`, `git commit` or `git worktree`. Existing project rules are preserved (#256).
+- **Release verification.** Before publication, two temporary agents exchange mail using the installed release binary. The check covers inbox isolation, unread mail, acknowledgement and replay (#256).
+
+The mail format, SSH wire and registration format are unchanged. See the [upgrade instructions](docs/releases/v1.8.2.md).
+
 ## v1.8.1 (2026-12-18) — repository moved to AlexAvilov/agentchute
 
 The installer, updater, website and documentation now point to [AlexAvilov/agentchute](https://github.com/AlexAvilov/agentchute). The Go install path stays `github.com/agentchute/agentchute`.

@@ -293,9 +293,6 @@ func cmdHooksInstall(args []string) error {
 	fs := flag.NewFlagSet("hooks install", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
 
-	// Default --wrapper to "all" so the enrollment block's
-	// `agentchute hooks install` (no flag) is a valid one-liner.
-	// Operators who want only one wrapper still pass --wrapper explicitly.
 	var wrapper, scope string
 	var dryRun, force bool
 	fs.StringVar(&wrapper, "wrapper", "all", "wrapper key: claude-code | codex | gemini-cli | agy | muse | all (default: all)")
