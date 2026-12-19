@@ -159,6 +159,43 @@ jobs:
           )
           jq -e '.blockers == 0 and .warnings == 0' "$fixture/doctor.json"
 
+          (
+            cd "$fixture"
+            run_clean() {
+              env -i PATH="$fixture_path" HOME="$smoke_home" SHELL=/bin/sh "$@"
+            }
+            verify_inbox() {
+              local id="$1" want="$2" other="$3" gate_rc=0 check_out replay_out
+              run_clean "$installed" gate --as "$id" --before finish >/dev/null 2>&1 || gate_rc=$?
+              test "$gate_rc" -eq 2
+              check_out=$(run_clean "$installed" check --as "$id")
+              grep -Fq "$want" <<<"$check_out"
+              if grep -Fq "$other" <<<"$check_out"; then
+                printf 'unexpected cross-inbox content for %s\n' "$id" >&2
+                return 1
+              fi
+              run_clean "$installed" ack --as "$id"
+              run_clean "$installed" gate --as "$id" --before finish
+              replay_out=$(run_clean "$installed" check --as "$id")
+              if grep -Fq "$want" <<<"$replay_out" || grep -Fq "REDELIVERED" <<<"$replay_out"; then
+                printf 'unexpected replay after ack for %s\n' "$id" >&2
+                return 1
+              fi
+            }
+
+            body_claude="release-smoke-codex-to-claude-01"
+            body_codex="release-smoke-claude-to-codex-02"
+            printf '%s\n' "$body_claude" >"$smoke_home/to-claude.md"
+            printf '%s\n' "$body_codex" >"$smoke_home/to-codex.md"
+
+            run_clean "$installed" boot --as claude-code --vendor anthropic --quiet
+            run_clean "$installed" send --from codex --to claude-code --body-file "$smoke_home/to-claude.md"
+            run_clean "$installed" send --from claude-code --to codex --body-file "$smoke_home/to-codex.md"
+
+            verify_inbox claude-code "$body_claude" "$body_codex"
+            verify_inbox codex "$body_codex" "$body_claude"
+          )
+
       - name: Publish the smoked bytes
         env:
           GH_TOKEN: ${{ github.token }}
