@@ -49,7 +49,7 @@ ac serve codex
 
 Give the coordinator the example request above. Check your setup with `agentchute doctor`.
 
-> **Known limit:** automatic wake cues can submit a half-typed prompt when mail arrives.
+> **Known limit** — Automatic wake pauses at recognized confirmation prompts. It can still miss a dialog or submit a half-typed line. For a session you drive yourself, use `ac --attention manual serve claude` to prevent all automatic typing.
 
 ## What it isn't
 
