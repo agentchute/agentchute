@@ -255,12 +255,13 @@ func keystroke(p []byte) bool {
 		if p[i] != 0x1b {
 			return true
 		}
-		n, final, _ := escapeSequence(p[i:])
+		n, final, params := escapeSequence(p[i:])
 		switch {
 		case n == 1: // Esc
 			return true
 		case p[i+1] == '[':
-			if final == 'u' {
+			// CSI ? ... u reports the keyboard mode without a key press.
+			if final == 'u' && (len(params) == 0 || params[0] != '?') {
 				return true
 			}
 		case n == 2: // Esc, then another key

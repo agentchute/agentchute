@@ -129,6 +129,7 @@ func TestKeystroke(t *testing.T) {
 		{"focus gained", "\x1b[I", false},
 		{"cursor position report", "\x1b[24;80R", false},
 		{"device attributes report", "\x1b[?62;22c", false},
+		{"keyboard mode report", "\x1b[?1u", false},
 		{"colour report", "\x1b]11;rgb:0000/0000/0000\x1b\\", false},
 		{"mouse move", "\x1b[<35;10;5M", false},
 	}
