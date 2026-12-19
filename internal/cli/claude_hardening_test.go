@@ -19,12 +19,12 @@ import (
 
 // projectClaudeSettings is a project's own .claude/settings.json: its own
 // permissions (deny rules included), env, MCP server, model and a hook of its
-// own — plus an out-of-date agentchute Stop hook and two allow rules earlier
+// own — plus an out-of-date agentchute Stop hook and allow rules earlier
 // agentchute templates installed and this one retires.
 const projectClaudeSettings = `{
   "env": {"FOO": "1"},
   "permissions": {
-    "allow": ["Bash(make:*)", "Bash(agentchute send:*)", "Bash(go test:*)"],
+    "allow": ["Bash(make:*)", "Bash(agentchute send:*)", "Bash(go test:*)", "Bash(git add:*)", "Bash(git commit:*)", "Bash(git worktree:*)"],
     "deny": ["Bash(rm:*)", "Read(./.env)"],
     "defaultMode": "acceptEdits"
   },
@@ -101,7 +101,7 @@ func TestHookMergeKeepsTheProjectsSettings(t *testing.T) {
 	if !hasString(allow, "Bash(make:*)") || !hasString(allow, "Bash(go test ./...)") {
 		t.Errorf("allow lost the project's rule or missed the template's: %q", allow)
 	}
-	for _, retired := range []string{"Bash(agentchute send:*)", "Bash(go test:*)"} {
+	for _, retired := range []string{"Bash(agentchute send:*)", "Bash(go test:*)", "Bash(git add:*)", "Bash(git commit:*)", "Bash(git worktree:*)"} {
 		if !hasString(allow, retired) {
 			t.Errorf("preexisting project rule %q lost: %q", retired, allow)
 		}
@@ -430,7 +430,7 @@ func TestClaudeTemplatePermissionsArePinned(t *testing.T) {
 		"Bash(agentchute turn-end:*)", "Bash(agentchute boot:*)", "Bash(agentchute doctor:*)",
 		"Bash(agentchute status:*)", "Bash(agentchute pending:*)", "Bash(agentchute identity:*)",
 		"Bash(git status:*)", "Bash(git diff)", "Bash(git log)", "Bash(git show)",
-		"Bash(git fetch)", "Bash(git add:*)", "Bash(git commit:*)", "Bash(git worktree:*)",
+		"Bash(git fetch)",
 		"Bash(go test ./...)", "Bash(go build ./...)", "Bash(go vet ./...)", "Bash(gofmt:*)",
 		"Bash(gh pr view:*)", "Bash(gh pr list:*)", "Bash(gh pr diff:*)", "Bash(gh pr checks:*)",
 		"Bash(gh run view:*)", "Bash(gh run list:*)", "Bash(gh run watch:*)",

@@ -968,6 +968,13 @@ func doctorShimDir(opts doctorOptions) string {
 	return filepath.Join(home, ".agentchute", "bin")
 }
 
+// A pasted repair can run in a different directory or under another
+// runner's environment. Pin both paths selected by doctor for this command.
+func hookInstallHint(cfg *loop.Config, flags string) string {
+	return fmt.Sprintf("env AGENTCHUTE_CONTROL_REPO=%s AGENTCHUTE_LOOP_DIR=%s agentchute hooks install %s",
+		shellQuote(cfg.ControlRepo), shellQuote(cfg.LoopDir), flags)
+}
+
 func checkHookFilePresence(cfg *loop.Config, agentID string, opts doctorOptions) doctorCheck {
 	if bin, why := doctorActingBinaryUnguarded(agentID, doctorShimDir(opts), opts.PathEnv); why != "" {
 		return doctorCheck{
@@ -1005,7 +1012,7 @@ func checkHookFilePresence(cfg *loop.Config, agentID string, opts doctorOptions)
 			return doctorCheck{
 				Name:     "hook_file_presence",
 				Severity: severityBlocker,
-				Message:  fmt.Sprintf("acting wrapper hook for %s is missing; run `agentchute hooks install --wrapper %s`", agentID, wrapper),
+				Message:  fmt.Sprintf("acting wrapper hook for %s is missing. Run `%s`", agentID, hookInstallHint(cfg, "--wrapper "+wrapper)),
 			}
 		}
 	}
@@ -1013,7 +1020,7 @@ func checkHookFilePresence(cfg *loop.Config, agentID string, opts doctorOptions)
 		return doctorCheck{
 			Name:     "hook_file_presence",
 			Severity: severityBlocker,
-			Message:  fmt.Sprintf("installed hook template(s) differ from the canonical embed: %s; run `agentchute hooks install --wrapper all --scope repo --force` (settings files are merged — every key agentchute does not own is kept — and the old file is backed up)", strings.Join(drifted, ", ")),
+			Message:  fmt.Sprintf("installed hook template(s) differ from the canonical embed: %s. Run `%s` (settings files are merged — every key agentchute does not own is kept — and the old file is backed up)", strings.Join(drifted, ", "), hookInstallHint(cfg, "--wrapper all --scope repo --force")),
 		}
 	}
 	if len(present) == 0 {
@@ -1235,7 +1242,7 @@ func checkHookContentSanity(cfg *loop.Config) doctorCheck {
 		return doctorCheck{
 			Name:     "hook_content_sanity",
 			Severity: severityBlocker,
-			Message:  fmt.Sprintf("hook file(s) invoke unknown agentchute subcommand(s) — stale templates from another binary version: %s — run `agentchute hooks install --wrapper all --scope repo --force`", strings.Join(unknownOffenders, ", ")),
+			Message:  fmt.Sprintf("hook file(s) invoke unknown agentchute subcommand(s) — stale templates from another binary version: %s — run `%s`", strings.Join(unknownOffenders, ", "), hookInstallHint(cfg, "--wrapper all --scope repo --force")),
 		}
 	}
 	if len(resolutionOffenders) > 0 {

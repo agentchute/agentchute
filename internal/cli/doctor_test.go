@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -685,6 +686,43 @@ func TestDoctorAsBlocksWhenActingWrapperHookMissing(t *testing.T) {
 	if !strings.Contains(got.Message, "hooks install --wrapper codex") {
 		t.Fatalf("message missing codex install hint: %q", got.Message)
 	}
+}
+
+// Run the printed shell command with a harmless stand-in for agentchute.
+// Both the working directory and the runner's pins point at a different repo.
+func TestDoctorHookRepairTargetsInspectedProject(t *testing.T) {
+	other := hooksRepoFixture(t)
+	root := filepath.Join(t.TempDir(), "Alex's project $HOME")
+	cfg := &loop.Config{ControlRepo: root, LoopDir: filepath.Join(root, ".custom", "loop")}
+	mustMkdir(t, cfg.LoopDir)
+	bin := t.TempDir()
+	stub := filepath.Join(bin, "agentchute")
+	mustWrite(t, stub, []byte("#!/bin/sh\nprintf '%s\\n' \"$AGENTCHUTE_CONTROL_REPO\" \"$AGENTCHUTE_LOOP_DIR\" \"$*\"\n"))
+	if err := os.Chmod(stub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("AGENTCHUTE_CONTROL_REPO", other)
+	t.Setenv("AGENTCHUTE_LOOP_DIR", filepath.Join(other, ".agentchute", "loop"))
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	verify := func(check doctorCheck, flags string) {
+		t.Helper()
+		_, hint, ok := strings.Cut(check.Message, "`env ")
+		if !ok {
+			t.Fatalf("missing pinned repair in %q", check.Message)
+		}
+		command, _, _ := strings.Cut(hint, "`")
+		cmd := exec.Command("/bin/sh", "-c", "env "+command)
+		cmd.Dir = other
+		out, err := cmd.CombinedOutput()
+		if err != nil || string(out) != root+"\n"+cfg.LoopDir+"\nhooks install "+flags+"\n" {
+			t.Fatalf("repair %q: %v, got %q", command, err, out)
+		}
+	}
+	verify(checkHookFilePresence(cfg, "codex", doctorOptions{}), "--wrapper codex")
+	mustMkdir(t, filepath.Join(root, ".codex"))
+	mustWrite(t, filepath.Join(root, ".codex", "hooks.json"), []byte(`{"hooks":{"Stop":[{"hooks":[{"command":"agentchute poller ensure"}]}]}}`))
+	verify(checkHookFilePresence(cfg, "codex", doctorOptions{}), "--wrapper all --scope repo --force")
+	verify(checkHookContentSanity(cfg), "--wrapper all --scope repo --force")
 }
 
 func TestDoctorAsBlocksWhenActingWrapperHookDiverged(t *testing.T) {
